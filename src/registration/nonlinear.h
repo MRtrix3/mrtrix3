@@ -55,7 +55,7 @@ namespace MR
           scale_factor (3),
           update_smoothing (2.0),
           disp_smoothing (1.0),
-          gradient_step (0.5),
+          gradient_step (1.5),
           do_reorientation (false),
           fod_lmax (3),
           use_cc (false),
@@ -201,7 +201,6 @@ namespace MR
               }
 
               ssize_t iteration = 1;
-              default_type grad_step_altered = gradient_step * (field_header.spacing(0) + field_header.spacing(1) + field_header.spacing(2)) / 3.0;
               default_type cost = std::numeric_limits<default_type>::max();
               bool converged = false;
 
@@ -218,9 +217,17 @@ namespace MR
                 Image<default_type> im2_deform_field = Image<default_type>::scratch (field_header);
 
                 if (iteration > 1) {
+                  // The Demons update is itself an estimate of the required displacement in millimetres,
+                  //   bounded in magnitude by half the voxel size of the level at which it is evaluated;
+                  //   the gradient step is therefore a dimensionless multiplier and requires no further
+                  //   scaling by a length. Scaling it by the voxel size of the level, as was necessary
+                  //   when the image gradient was a derivative per voxel index rather than per millimetre,
+                  //   would make the displacement increment applied per iteration grow in proportion to
+                  //   the multi-resolution downsampling factor, and would make the result depend on the
+                  //   physical scale at which the problem is posed.
                   DEBUG ("updating displacement field");
-                  Warp::update_displacement_scaling_and_squaring (*im1_to_mid, *im1_update, *im1_to_mid_new, grad_step_altered);
-                  Warp::update_displacement_scaling_and_squaring (*im2_to_mid, *im2_update, *im2_to_mid_new, grad_step_altered);
+                  Warp::update_displacement_scaling_and_squaring (*im1_to_mid, *im1_update, *im1_to_mid_new, gradient_step);
+                  Warp::update_displacement_scaling_and_squaring (*im2_to_mid, *im2_update, *im2_to_mid_new, gradient_step);
 
                   DEBUG ("smoothing displacement field");
                   Filter::Smooth smooth_filter (*im1_to_mid_new);
