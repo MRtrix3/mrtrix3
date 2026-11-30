@@ -278,11 +278,14 @@ namespace MR
             std::string ch;
             Eigen::Matrix<default_type, 4, 4> M;
             std::istringstream iss(buffer);
-            iss >> ch >> M(0, 0) >> M(0, 1) >> M(0, 2) >> M(0, 3) >>
-                         M(1, 0) >> M(1, 1) >> M(1, 2) >> M(1, 3) >>
-                         M(2, 0) >> M(2, 1) >> M(2, 2) >> M(2, 3) >>
-                         M(3, 0) >> M(3, 1) >> M(3, 2) >> M(3, 3);
-            return M;
+            if ((iss >> ch >> M(0, 0) >> M(0, 1) >> M(0, 2) >> M(0, 3) >>
+                              M(1, 0) >> M(1, 1) >> M(1, 2) >> M(1, 3) >>
+                              M(2, 0) >> M(2, 1) >> M(2, 2) >> M(2, 3) >>
+                              M(3, 0) >> M(3, 1) >> M(3, 2) >> M(3, 3)
+                           >> std::ws)
+                && iss.eof())
+              return M;
+            throw Exception("Error parsing matrix data from MGH file");
           };
 
 
