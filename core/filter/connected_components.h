@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -58,7 +58,7 @@ namespace MR
                 enabled_axes (3, true) { }
 
             void toggle_axis (const size_t axis, const bool value) {
-              if (axis > enabled_axes.size())
+              if (axis >= enabled_axes.size())
                 enabled_axes.resize (axis+1, false);
               enabled_axes[axis] = value;
               data.clear();

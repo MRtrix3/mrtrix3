@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -115,8 +115,21 @@ namespace MR {
   type* name = &__vla__ ## name[0]
 # define VLA_MAX(name, type, num, max) type name[max]
 #else
-# define VLA(name, type, num) type name[num]
-# define VLA_MAX(name, type, num, max) type name[num]
+# if defined(__clang__) // Silence clang warning about VLA:
+#  define VLA(name, type, num) \
+  _Pragma("clang diagnostic push") \
+  _Pragma("clang diagnostic ignored \"-Wvla-extension\"") \
+  type name[num] \
+  _Pragma("clang diagnostic pop")
+#  define VLA_MAX(name, type, num, max) \
+  _Pragma("clang diagnostic push") \
+  _Pragma("clang diagnostic ignored \"-Wvla-extension\"") \
+  type name[num] \
+  _Pragma("clang diagnostic pop")
+# else
+#  define VLA(name, type, num) type name[num]
+#  define VLA_MAX(name, type, num, max) type name[num]
+# endif
 #endif
 
 
@@ -144,8 +157,21 @@ namespace MR {
   type* name = &__vla__ ## name[0]
 # define NON_POD_VLA_MAX(name, type, num, max) type name[max]
 #else
-# define NON_POD_VLA(name, type, num) type name[num]
-# define NON_POD_VLA_MAX(name, type, num, max) type name[num]
+# if defined(__clang__) // Silence clang warning about VLA:
+#  define NON_POD_VLA(name, type, num) \
+  _Pragma("clang diagnostic push") \
+  _Pragma("clang diagnostic ignored \"-Wvla-extension\"") \
+  type name[num] \
+  _Pragma("clang diagnostic pop")
+#  define NON_POD_VLA_MAX(name, type, num, max) \
+  _Pragma("clang diagnostic push") \
+  _Pragma("clang diagnostic ignored \"-Wvla-extension\"") \
+  type name[num] \
+  _Pragma("clang diagnostic pop")
+# else
+#  define NON_POD_VLA(name, type, num) type name[num]
+#  define NON_POD_VLA_MAX(name, type, num, max) type name[num]
+# endif
 #endif
 
 //! \}
@@ -284,10 +310,17 @@ namespace MR
       return std::shared_ptr<X> (new X (std::forward<Args> (args)...));
     }
 
+#if __cplusplus >= 201402L
+  // C++14 and later (mandated by Eigen >= 5) provide std::make_unique();
+  // expose it within the MR namespace rather than defining a separate facility,
+  // so that unqualified make_unique() calls remain unambiguous.
+  using std::make_unique;
+#else
   template <typename X, typename... Args>
     inline std::unique_ptr<X> make_unique (Args&&... args) {
       return std::unique_ptr<X> (new X (std::forward<Args> (args)...));
     }
+#endif
 
 
   // required to allow use of abs() call on unsigned integers in template

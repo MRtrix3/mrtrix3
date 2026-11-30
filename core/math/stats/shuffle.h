@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -24,6 +24,7 @@
 
 #include "misc/bitset.h"
 
+#include "math/rng.h"
 #include "math/stats/typedefs.h"
 
 
@@ -102,6 +103,9 @@ namespace MR
           vector<BitSet> signflips;
           size_t nshuffles, counter;
           std::unique_ptr<ProgressBar> progress;
+
+
+          Math::RNG rng;
 
 
           void initialise (const error_t error_types,

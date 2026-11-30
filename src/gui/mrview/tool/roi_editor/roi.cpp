@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -22,6 +22,7 @@
 #include "gui/cursor.h"
 #include "gui/projection.h"
 #include "gui/dialog/file.h"
+#include "gui/mrview/qthelpers.h"
 
 
 namespace MR
@@ -321,7 +322,7 @@ namespace MR
             QList<QUrl> urlList = mimeData->urls();
             for (int i = 0; i < urlList.size() && i < max_files; ++i) {
               try {
-                list.push_back (make_unique<MR::Header> (MR::Header::open (urlList.at (i).path().toUtf8().constData())));
+                list.push_back (make_unique<MR::Header> (MR::Header::open (QtHelpers::url_to_std_string (urlList.at (i)))));
               }
               catch (Exception& e) {
                 e.display();

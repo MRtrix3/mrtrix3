@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -183,10 +183,8 @@ namespace MR
             if (!is_double)
               vertices_float.reserve (num_vertices);
 
-            Vertex v;
-            Eigen::Matrix<float, 3, 1> v_float;
-
             if (is_ascii) {
+              Vertex v;
               for (int i = 0; i != num_vertices; ++i) {
                 MR::getline (in, line);
                 sscanf (line.c_str(), "%lf %lf %lf", &v[0], &v[1], &v[2]);

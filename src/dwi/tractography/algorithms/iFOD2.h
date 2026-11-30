@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -237,8 +237,6 @@ end_init:
                 dir = tangents [sample_idx];
                 return CONTINUE;
               }
-
-              Eigen::Vector3f next_pos, next_dir;
 
               float max_val = 0.0;
               for (size_t i = 0; i < calibrate_list.size(); ++i) {

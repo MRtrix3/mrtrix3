@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -112,7 +112,8 @@ class Amp2SH { MEMALIGN(Amp2SH)
       C (common),
       a (common.amp2sh.cols()),
       s (common.amp2sh.rows()),
-      c (common.amp2sh.rows()) { }
+      c (common.amp2sh.rows()),
+      Q (common.amp2sh.rows(), common.amp2sh.rows()) { }
 
     template <class SHImageType, class AmpImageType>
       void operator() (SHImageType& SH, AmpImageType& amp)
