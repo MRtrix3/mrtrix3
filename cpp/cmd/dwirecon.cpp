@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -23,6 +23,7 @@
 #include "command.h"
 #include "dwi/gradient.h"
 #include "dwi/shells.h"
+#include "enum.h"
 #include "filter/smooth.h"
 #include "header.h"
 #include "image.h"
@@ -40,7 +41,7 @@ constexpr default_type condition_number_product_threshold = 1000.0;
 // Other future operations that might be applicable here:
 // - "leave-one-out": Predict each intensity based on all observations excluding that one
 // - SHARD recon
-const std::vector<std::string> operations = {"combine_pairs", "combine_predicted"};
+enum class Operation { COMBINE_PAIRS, COMBINE_PREDICTED };
 constexpr default_type default_combinepredicted_exponent = 1.0;
 
 // clang-format off
@@ -125,7 +126,7 @@ void usage() {
   ARGUMENTS
     + Argument ("input", "the input DWI series").type_image_in()
     + Argument ("operation", "the way in which output DWIs will be reconstructed;"
-                " one of: " + join(operations, ", ")).type_choice(operations)
+                " one of: " + MR::Enum::join<Operation>()).type_choice<Operation>()
     + Argument ("output", "the output DWI series").type_image_out();
 
   OPTIONS
@@ -160,7 +161,7 @@ Image<float> get_field_image(const Image<float> &dwi_in, std::string_view operat
          " for \"" + operation + "\" operation;" +               //
          " some functionality will be omitted");                 //
   } else {
-    field_image = Image<float>::open(std::string(opt[0][0]));
+    field_image = Image<float>::open(opt[0][0]);
     if (!voxel_grids_match_in_scanner_space(dwi_in, field_image))
       throw Exception("Susceptibility field image and DWI series not defined on same voxel grid");
     if (!(field_image.ndim() == 3 || (field_image.ndim() == 4 && field_image.size(3) == 1)))
@@ -464,7 +465,7 @@ void run_combine_pairs(Image<float> &dwi_in, const scheme_type &grad_in, const s
 
   header_out.size(3) = dwi_in.size(3) / 2;
   DWI::set_DW_scheme(header_out, grad_out);
-  Image<float> dwi_out = Image<float>::create(header_out.name(), header_out);
+  Image<float> dwi_out = Image<float>::create(header_out.path(), header_out);
 
   if (field_image.valid()) {
 
@@ -628,7 +629,7 @@ void run_combine_predicted(Image<float> &dwi_in,
     }
   }
 
-  Image<float> dwi_out = Image<float>::create(header_out.name(), header_out);
+  Image<float> dwi_out = Image<float>::create(header_out.path(), header_out);
 
   opt = get_options("weights");
   Image<float> weights_image;
@@ -926,16 +927,16 @@ void run() {
   Header header_out(dwi_in);
   header_out.datatype() = DataType::Float32;
   header_out.datatype().set_byte_order_native();
-  header_out.name() = std::string(argument[2]);
+  header_out.path() = argument[2];
 
-  switch (static_cast<uint64_t>(argument[1])) {
+  switch (MR::Enum::from_name<Operation>(argument[1])) {
 
-  case 0:
+  case Operation::COMBINE_PAIRS:
     Metadata::PhaseEncoding::clear_scheme(header_out.keyval());
     run_combine_pairs(dwi_in, grad_in, pe_in, header_out);
     break;
 
-  case 1:
+  case Operation::COMBINE_PREDICTED:
     // TODO Diagnose errors with predictions
     // Getting very wacky results in test data
     // Consider adding command-line options to save:

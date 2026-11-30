@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -241,12 +241,8 @@ public:
         continue;
       float val = input.value();
       if (mask.value()) {
-        if (val < lo)
-          output.value() = val; // hack
-        else if (val > hi)
-          output.value() = hi;
-        else
-          output.value() = val;
+        // Includes hack for val < lo
+        output.value() = val > hi ? hi : val;
         continue;
       } else { // outside refined mask but inside initial mask
         if (keep_lower && val < lo)

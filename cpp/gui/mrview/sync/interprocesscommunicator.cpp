@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -95,13 +95,18 @@ InterprocessCommunicator::InterprocessCommunicator() : QObject(0) {
  * Fires when another process tries to set up a connection from them --> us. I.e. when another MRView calls TryConnectTo
  * with our id as the argument
  */
+// clang-analyzer does not model Qt parent/child ownership, so it false-positives here.
+// NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
 void InterprocessCommunicator::OnNewIncomingConnection() {
-  LocalSocketReader *lsr = new LocalSocketReader(receiver->nextPendingConnection());
+  // Parent the reader to this communicator so that Qt's object-ownership model
+  // reclaims it when this object is destroyed, rather than leaking the allocation.
+  LocalSocketReader *lsr = new LocalSocketReader(receiver->nextPendingConnection(), this);
   connect(lsr,
           SIGNAL(DataReceived(std::vector<std::shared_ptr<QByteArray>>)),
           this,
           SLOT(OnDataReceived(std::vector<std::shared_ptr<QByteArray>>)));
 }
+// NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
 
 /**
  * Tries to set an outgoing connection to the specified ID (another process), and tells that process what our id is, so

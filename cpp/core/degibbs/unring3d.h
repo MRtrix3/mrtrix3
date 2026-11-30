@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -15,6 +15,8 @@
  */
 
 #pragma once
+
+#include <cassert>
 
 #include "algo/threaded_loop.h"
 #include "axes.h"
@@ -173,8 +175,10 @@ inline std::vector<size_t> strides_for_axis(int axis) {
     return {1, 2, 0};
   case 2:
     return {2, 0, 1};
+  default:
+    assert(false);
+    return {};
   }
-  return {};
 }
 
 } // namespace

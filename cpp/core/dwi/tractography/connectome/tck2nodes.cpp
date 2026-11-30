@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -102,7 +102,8 @@ node_t Tck2nodes_revsearch::select_node(const Tractography::Streamline<> &tck, I
       if (this_node)
         return this_node;
     }
-    if (max_dist && ((dist += (tck[index] - tck[index + step]).norm()) > max_dist))
+    dist += (tck[index] - tck[index + step]).norm();
+    if (max_dist != 0.0 && dist > max_dist)
       return 0;
   }
 

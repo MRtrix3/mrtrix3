@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -14,11 +14,14 @@
  * For more details, see http://www.mrtrix.org/.
  */
 
+#include "mrview/tool/roi_editor/undoentry.h"
+
 #include <limits>
+#include <stddef.h>
 
 #include "mrview/tool/roi_editor/item.h"
-#include "mrview/tool/roi_editor/undoentry.h"
 #include "mrview/window.h"
+#include "opengl/gl_core_3_3.h"
 
 namespace MR::GUI::MRView::Tool {
 
@@ -30,15 +33,16 @@ ROI_UndoEntry::Shared::Shared() : count(1) {
                                    "void main() {\n"
                                    "  gl_Position = vec4 (vertpos,1);\n"
                                    "}\n");
-  GL::Shader::Fragment fragment_shader("uniform isampler3D tex;\n"
+  GL::Shader::Fragment fragment_shader("uniform usampler3D tex;\n"
                                        "uniform ivec3 position;\n"
                                        "uniform ivec2 axes;\n"
-                                       "layout (location = 0) out vec3 color0;\n"
+                                       "layout (location = 0) out float color0;\n"
                                        "void main() {\n"
                                        "  ivec3 pos = position;\n"
                                        "  pos[axes.x] = int(gl_FragCoord.x);\n"
                                        "  pos[axes.y] = int(gl_FragCoord.y);\n"
-                                       "  color0.r = texelFetch (tex, pos, 0).r;\n"
+                                       "  uint v = texelFetch(tex, pos, 0).r;\n"
+                                       "  color0 = (v > 0u) ? 1.0 : 0.0;\n"
                                        "}\n");
 
   program.attach(vertex_shader);
@@ -52,9 +56,9 @@ ROI_UndoEntry::Shared::Shared() : count(1) {
   vertex_array_object.bind();
 
   gl::EnableVertexAttribArray(0);
-  gl::VertexAttribIPointer(0, 3, gl::INT, 3 * sizeof(GLint), (void *)0);
+  gl::VertexAttribIPointer(0, 3, gl::INT, 3 * sizeof(GLint), nullptr);
 
-  GLint vertices[12] = {
+  static const std::array<GLint, 12> vertices = {
       -1,
       -1,
       0,
@@ -68,7 +72,7 @@ ROI_UndoEntry::Shared::Shared() : count(1) {
       -1,
       0,
   };
-  gl::BufferData(gl::ARRAY_BUFFER, sizeof(vertices), vertices, gl::STREAM_DRAW);
+  gl::BufferData(gl::ARRAY_BUFFER, sizeof(vertices), vertices.data(), gl::STREAM_DRAW);
 }
 
 ROI_UndoEntry::Shared::~Shared() {
@@ -144,11 +148,11 @@ ROI_UndoEntry::ROI_UndoEntry(ROI_Item &roi, int current_axis, int current_slice)
   GL_CHECK_ERROR;
 
   // retrieve texture contents to main memory:
-  before.resize(tex_size[0] * tex_size[1]);
+  before.resize(static_cast<size_t>(tex_size[0]) * static_cast<size_t>(tex_size[1]));
   tex.bind();
   gl::PixelStorei(gl::PACK_ALIGNMENT, 1);
 
-  gl::GetTexImage(gl::TEXTURE_2D, 0, gl::RED, gl::UNSIGNED_BYTE, (void *)(&before[0]));
+  gl::GetTexImage(gl::TEXTURE_2D, 0, gl::RED, gl::UNSIGNED_BYTE, static_cast<void *>(&before[0]));
   after = before;
   GL_CHECK_ERROR;
   GL::assert_context_is_current();
@@ -226,9 +230,9 @@ void ROI_UndoEntry::draw_line(ROI_Item &roi,
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 
@@ -290,9 +294,9 @@ void ROI_UndoEntry::draw_thick_line(ROI_Item &roi,
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 
@@ -335,9 +339,9 @@ void ROI_UndoEntry::draw_circle(ROI_Item &roi,
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 
@@ -380,9 +384,9 @@ void ROI_UndoEntry::draw_rectangle(ROI_Item &roi,
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 
@@ -420,6 +424,9 @@ void ROI_UndoEntry::draw_fill(ROI_Item &roi, const Eigen::Vector3f &pos, const b
       case 3:
         adj[slice_axes[1]] += 1;
         break;
+      default:
+        assert(false);
+        break;
       }
       if (adj[0] >= 0 && adj[0] < static_cast<int>(roi.header().size(0)) && adj[1] >= 0 &&
           adj[1] < static_cast<int>(roi.header().size(1)) && adj[2] >= 0 &&
@@ -444,9 +451,9 @@ void ROI_UndoEntry::draw_fill(ROI_Item &roi, const Eigen::Vector3f &pos, const b
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 
@@ -462,9 +469,9 @@ void ROI_UndoEntry::undo(ROI_Item &roi) {
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&before[0]));
+                    static_cast<void *>(&before[0]));
   GL::assert_context_is_current();
 }
 
@@ -480,9 +487,9 @@ void ROI_UndoEntry::redo(ROI_Item &roi) {
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 
@@ -499,9 +506,9 @@ void ROI_UndoEntry::copy(ROI_Item &roi, ROI_UndoEntry &source) {
                     size[0],
                     size[1],
                     size[2],
-                    gl::RED,
+                    gl::RED_INTEGER,
                     gl::UNSIGNED_BYTE,
-                    (void *)(&after[0]));
+                    static_cast<void *>(&after[0]));
   GL::assert_context_is_current();
 }
 

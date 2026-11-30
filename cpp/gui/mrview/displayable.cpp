@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -18,7 +18,7 @@
 
 namespace MR::GUI::MRView {
 
-Displayable::Displayable(std::string_view filename)
+Displayable::Displayable(const std::filesystem::path &filepath)
     : QAction(nullptr),
       lessthan(NaNF),
       greaterthan(NaNF),
@@ -30,7 +30,7 @@ Displayable::Displayable(std::string_view filename)
       colourmap(0),
       show(true),
       show_colour_bar(true),
-      filename(filename),
+      filepath(filepath),
       value_min(NaNF),
       value_max(NaNF),
       flags_(0x00000000) {

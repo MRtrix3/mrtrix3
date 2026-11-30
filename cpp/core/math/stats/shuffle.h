@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -21,7 +21,6 @@
 #include "types.h"
 
 #include "math/stats/typedefs.h"
-#include <vector>
 
 namespace MR::Math::Stats {
 
@@ -36,13 +35,12 @@ constexpr ssize_t default_numshuffles_nonstationarity = 5000;
 // - Import permutations (actual & nonstationarity correction)
 // - (future) Set exchangeability blocks
 
-extern std::vector<std::string> error_types;
 App::OptionGroup shuffle_options(const bool include_nonstationarity, const default_type default_skew = 1.0);
 
 class Shuffle {
 public:
   index_type index;
-  matrix_type data;
+  shuffle_matrix_type data;
 };
 
 class Shuffler {
@@ -53,13 +51,13 @@ public:
 
   // First version reads command-line options in order to determine parameters prior to running initialise();
   //   second and third versions more-or-less call initialise() directly
-  Shuffler(const index_type num_rows, const bool is_nonstationarity, const std::string msg = "");
+  Shuffler(const index_type num_rows, const bool is_nonstationarity, std::string_view msg = "");
 
   Shuffler(const index_type num_rows,
            const index_type num_shuffles,
            const error_t error_types,
            const bool is_nonstationarity,
-           const std::string msg = "");
+           std::string_view msg = "");
 
   Shuffler(const index_type num_rows,
            const index_type num_shuffles,
@@ -67,7 +65,7 @@ public:
            const bool is_nonstationarity,
            const index_array_type &eb_within,
            const index_array_type &eb_whole,
-           const std::string msg = "");
+           std::string_view msg = "");
 
   // Don't store the full set of shuffling matrices;
   //   generate each as it is required, based on the more compressed representations
@@ -92,7 +90,7 @@ private:
                   const index_array_type &eb_whole);
 
   // For exchangeability blocks (either within or whole)
-  index_array_type load_blocks(std::string_view filename, const bool equal_sizes);
+  index_array_type load_blocks(const std::filesystem::path &filename, const bool equal_sizes);
 
   // For generating unique permutations
   bool is_duplicate(const PermuteLabels &, const PermuteLabels &) const;
@@ -112,7 +110,7 @@ private:
                                  const index_array_type &eb_within,
                                  const index_array_type &eb_whole);
 
-  void load_permutations(std::string_view filename);
+  void load_permutations(const std::filesystem::path &filename);
 
   // Similar functions required for sign-flipping
   bool is_duplicate(const FlipSigns &) const;

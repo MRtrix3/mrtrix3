@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -111,7 +111,7 @@ void run() {
   }
 
   for (size_t n = 0; n < VRs.size(); ++n) {
-    union __VR {
+    union {
       uint16_t i;
       char c[2]; // check_syntax off
     } VR;

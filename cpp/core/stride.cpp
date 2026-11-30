@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -70,7 +70,7 @@ List &sanitise(List &current, const List &desired, const std::vector<ssize_t> &d
   return current;
 }
 
-List __from_command_line(const List &current) {
+List _from_command_line(const List &current) {
   List strides;
   auto opt = App::get_options("strides");
   if (opt.empty())

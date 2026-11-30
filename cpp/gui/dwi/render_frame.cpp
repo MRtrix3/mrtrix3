@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -68,7 +68,7 @@ RenderFrame::RenderFrame(QWidget *parent)
       OS(0),
       OS_x(0),
       OS_y(0),
-      renderer((QOpenGLWidget *)this) {
+      renderer(static_cast<QOpenGLWidget *>(this)) {
   setMinimumSize(128, 128);
   lighting = new GL::Lighting(this);
   lighting->set_background = true;
@@ -103,15 +103,16 @@ void RenderFrame::initializeGL() {
   axes_VB.bind(gl::ARRAY_BUFFER);
   axes_VAO.bind();
   gl::EnableVertexAttribArray(0);
-  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, 6 * sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, 6 * sizeof(GLfloat), nullptr);
 
   gl::EnableVertexAttribArray(1);
-  gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, 6 * sizeof(GLfloat), (void *)(3 * sizeof(GLfloat)));
+  gl::VertexAttribPointer(
+      1, 3, gl::FLOAT, gl::FALSE_, 6 * sizeof(GLfloat), reinterpret_cast<void *>(3 * sizeof(GLfloat)));
 
-  GLfloat axis_data[] = {-1.0, -1.0, -1.0, 1.0, 0.0, 0.0, 1.0,  -1.0, -1.0, 1.0, 0.0, 0.0,
-                         -1.0, -1.0, -1.0, 0.0, 1.0, 0.0, -1.0, 1.0,  -1.0, 0.0, 1.0, 0.0,
-                         -1.0, -1.0, -1.0, 0.0, 0.0, 1.0, -1.0, -1.0, 1.0,  0.0, 0.0, 1.0};
-  gl::BufferData(gl::ARRAY_BUFFER, sizeof(axis_data), axis_data, gl::STATIC_DRAW);
+  const std::array<GLfloat, 36> axis_data = {-1.0, -1.0, -1.0, 1.0, 0.0, 0.0, 1.0,  -1.0, -1.0, 1.0, 0.0, 0.0,  //
+                                             -1.0, -1.0, -1.0, 0.0, 1.0, 0.0, -1.0, 1.0,  -1.0, 0.0, 1.0, 0.0,  //
+                                             -1.0, -1.0, -1.0, 0.0, 0.0, 1.0, -1.0, -1.0, 1.0,  0.0, 0.0, 1.0}; //
+  gl::BufferData(gl::ARRAY_BUFFER, sizeof(axis_data), axis_data.data(), gl::STATIC_DRAW);
 
   GL::Shader::Vertex vertex_shader("layout(location = 0) in vec3 vertex_in;\n"
                                    "layout(location = 1) in vec3 color_in;\n"
@@ -341,12 +342,13 @@ void RenderFrame::wheelEvent(QWheelEvent *event) {
   update();
 }
 
-void RenderFrame::screenshot(int oversampling, std::string_view image_name) {
+void RenderFrame::screenshot(int oversampling, const std::filesystem::path &image_path) {
   QApplication::setOverrideCursor(Qt::BusyCursor);
-  screenshot_name = image_name;
+  screenshot_path = image_path;
   OS = oversampling;
   OS_x = OS_y = 0;
-  framebuffer.reset(new GLubyte[3 * projection.width() * projection.height()]);
+  framebuffer = std::make_unique<GLubyte[]>(3 * static_cast<size_t>(projection.width()) *
+                                            static_cast<size_t>(projection.height()));
   pix.reset(new QImage(OS * projection.width(), OS * projection.height(), QImage::Format_RGB32));
   update();
 }
@@ -361,13 +363,14 @@ void RenderFrame::snapshot() {
   for (int j = 0; j < projection.height(); j++) {
     int j2 = projection.height() - j - 1;
     for (int i = 0; i < projection.width(); i++) {
-      GLubyte *p = framebuffer.get() + 3 * (i + projection.width() * j);
+      GLubyte *p = framebuffer.get() +
+                   3 * (static_cast<size_t>(i) + (static_cast<size_t>(projection.width()) * static_cast<size_t>(j)));
       pix->setPixel(start_i + i, start_j + j2, qRgb(p[0], p[1], p[2]));
     }
   }
 
   if (OS_x == OS - 1 && OS_y == OS - 1)
-    pix->save(qstr(screenshot_name), "PNG");
+    pix->save(qstr(screenshot_path.string()), "PNG");
 
   OS_x++;
   if (OS_x >= OS) {

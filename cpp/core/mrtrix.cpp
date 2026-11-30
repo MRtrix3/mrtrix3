@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -16,7 +16,6 @@
 
 #include "mrtrix.h"
 
-#include <cstdarg>
 #include <string_view>
 
 namespace MR {
@@ -30,7 +29,7 @@ std::vector<default_type> parse_floats(std::string_view spec) {
   if (spec.empty())
     throw Exception("floating-point sequence specifier is empty");
   std::string::size_type start = 0, end;
-  default_type range_spec[3];
+  std::array<default_type, 3> range_spec{NaN, NaN, NaN};
   int i = 0;
   try {
     do {
@@ -46,7 +45,9 @@ std::vector<default_type> parse_floats(std::string_view spec) {
         if (i) {
           if (i != 2)
             throw Exception("For floating-point ranges, must specify three numbers (start:step:end)");
-          default_type first = range_spec[0], inc = range_spec[1], last = range_spec[2];
+          const default_type first = range_spec[0];
+          const default_type inc = range_spec[1];
+          const default_type last = range_spec[2];
           if (!inc || (inc * (last - first) < 0.0) || !std::isfinite(first) || !std::isfinite(inc) ||
               !std::isfinite(last))
             throw Exception("Floating-point range does not form a finite set");
@@ -67,7 +68,7 @@ std::vector<default_type> parse_floats(std::string_view spec) {
 }
 
 std::vector<std::string>
-split(std::string_view string, std::string_view delimiters, bool ignore_empty_fields, size_t num) {
+split(std::string_view string, std::string_view delimiters, bool ignore_empty_fields, std::optional<size_t> num) {
   std::vector<std::string> V;
   if (string.empty())
     return V;
@@ -83,7 +84,7 @@ split(std::string_view string, std::string_view delimiters, bool ignore_empty_fi
       start = ignore_empty_fields ? string.find_first_not_of(delimiters, end + 1) : end + 1;
       if (start > string.size())
         break;
-      if (V.size() + 1 >= num) {
+      if (num.has_value() && V.size() + 1 >= *num) {
         V.emplace_back(std::string(string.substr(start)));
         break;
       }
@@ -98,7 +99,8 @@ namespace {
 
 // from https://www.geeksforgeeks.org/wildcard-character-matching/
 
-inline bool __match(std::string_view first, std::string_view second) {
+// NOLINTNEXTLINE(misc-no-recursion)
+inline bool _match(std::string_view first, std::string_view second) {
   // If we reach at the end of both strings, we are done
   if (first.empty() && second.empty())
     return true;
@@ -112,13 +114,13 @@ inline bool __match(std::string_view first, std::string_view second) {
   // If the first string contains '?', or current characters
   // of both strings match
   if (first[0] == '?' || first[0] == second[0])
-    return __match(first.substr(1), second.substr(1));
+    return _match(first.substr(1), second.substr(1));
 
   // If there is *, then there are two possibilities
   // a) We consider current character of second string
   // b) We ignore current character of second string.
   if (first[0] == '*')
-    return __match(first.substr(1), second) || __match(first, second.substr(1));
+    return _match(first.substr(1), second) || _match(first, second.substr(1));
 
   return false;
 }
@@ -127,9 +129,9 @@ inline bool __match(std::string_view first, std::string_view second) {
 
 bool match(std::string_view pattern, std::string_view text, bool ignore_case) {
   if (ignore_case)
-    return __match(lowercase(pattern), lowercase(text));
+    return _match(lowercase(pattern), lowercase(text));
   else
-    return __match(pattern, text);
+    return _match(pattern, text);
 }
 
 std::istream &getline(std::istream &stream, std::string &string) {
@@ -163,19 +165,6 @@ std::string uppercase(std::string_view string) {
   ret.resize(string.size());
   transform(string.begin(), string.end(), ret.begin(), toupper);
   return ret;
-}
-
-std::string printf(const char *format, ...) { // check_syntax off
-  size_t len = 0;
-  va_list list1, list2;
-  va_start(list1, format);
-  va_copy(list2, list1);
-  len = vsnprintf(nullptr, 0, format, list1) + 1;
-  va_end(list1);
-  VLA(buf, char, len);
-  vsnprintf(buf, len, format, list2);
-  va_end(list2);
-  return buf;
 }
 
 std::string strip(std::string_view string, std::string_view ws, bool left, bool right) {
@@ -213,7 +202,7 @@ void replace(std::string &str, std::string_view from, std::string_view to) {
   }
 }
 
-std::vector<std::string> split_lines(std::string_view string, bool ignore_empty_fields, size_t num) {
+std::vector<std::string> split_lines(std::string_view string, bool ignore_empty_fields, std::optional<size_t> num) {
   return split(string, "\n", ignore_empty_fields, num);
 }
 
@@ -224,7 +213,8 @@ size_t dash_bytes(std::string_view arg) {
     return 1;
   if (arg.size() < 3)
     return 0;
-  std::basic_string_view<unsigned char> uarg(reinterpret_cast<const unsigned char *>(arg.data()), arg.size());
+  const std::array<uint8_t, 3> uarg{
+      static_cast<uint8_t>(arg[0]), static_cast<uint8_t>(arg[1]), static_cast<uint8_t>(arg[2])};
   if (uarg[0] == 0xE2 && uarg[1] == 0x80 && (uarg[2] >= 0x90 && uarg[2] <= 0x95))
     return 3;
   if (uarg[0] == 0xEF) {
@@ -241,7 +231,7 @@ bool is_dash(std::string_view arg) {
   return nbytes != 0 && nbytes == arg.size();
 }
 
-bool starts_with_dash(std::string_view arg) { return dash_bytes(arg.data()) != 0U; }
+bool starts_with_dash(std::string_view arg) { return dash_bytes(arg) != 0U; }
 
 std::string without_leading_dash(std::string_view arg) {
   std::string result(arg);

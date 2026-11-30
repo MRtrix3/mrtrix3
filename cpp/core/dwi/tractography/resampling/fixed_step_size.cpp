@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -63,7 +63,7 @@ bool FixedStepSize::operator()(const Streamline<> &in, Streamline<> &out) const 
         // Perform binary search
         point_type p_lower = temp[index], p, p_upper = temp[index + step];
         value_type mu_upper = value_type(1);
-        value_type mu = value_type(0.5) * (mu_lower + mu_upper);
+        value_type mu = std::numeric_limits<value_type>::quiet_NaN();
         do {
           mu = value_type(0.5) * (mu_lower + mu_upper);
           interp.set(mu);

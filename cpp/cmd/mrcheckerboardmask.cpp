@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -50,7 +50,6 @@ void usage() {
 // clang-format on
 
 void run() {
-
   const size_t ntiles = get_option_value("tiles", default_number_tiles);
   const bool invert = !get_options("invert").empty();
   const bool use_NaN = !get_options("nan").empty();

@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -25,10 +25,7 @@
 
 namespace MR::DWI::Tractography {
 
-constexpr ssize_t file_timestamp_precision = 20;
-
-void check_timestamps(const Properties &, const Properties &, std::string_view);
-void check_counts(const Properties &, const Properties &, std::string_view, bool abort_on_fail);
+constexpr size_t file_timestamp_precision = 20;
 
 class Properties : public KeyValues {
 public:

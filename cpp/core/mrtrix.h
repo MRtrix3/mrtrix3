@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -22,6 +22,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -49,19 +50,19 @@ template <typename X, typename ReturnType = int> struct max_digits {
   static constexpr int value() { return 0; }
 };
 
-template <typename X> struct max_digits<X, typename std::enable_if<std::is_fundamental<X>::value, int>::type> {
+template <typename X> struct max_digits<X, typename std::enable_if<MR::is_fundamental<X>::value, int>::type> {
   static constexpr int value() { return std::numeric_limits<X>::max_digits10; }
 };
 
 template <typename X>
-struct max_digits<X, typename std::enable_if<std::is_fundamental<typename X::Scalar>::value, int>::type> {
+struct max_digits<X, typename std::enable_if<MR::is_fundamental<typename X::Scalar>::value, int>::type> {
   static constexpr int value() { return std::numeric_limits<typename X::Scalar>::max_digits10; }
 };
 
 template <typename X>
 struct max_digits<X,
-                  typename std::enable_if<std::is_fundamental<typename X::value_type>::value &&
-                                              !std::is_fundamental<typename X::Scalar>::value,
+                  typename std::enable_if<MR::is_fundamental<typename X::value_type>::value &&
+                                              !MR::is_fundamental<typename X::Scalar>::value,
                                           int>::type> {
   static constexpr int value() { return std::numeric_limits<typename X::value_type>::max_digits10; }
 };
@@ -78,7 +79,15 @@ std::string lowercase(std::string_view string);
 //! return uppercase version of string
 std::string uppercase(std::string_view string);
 
-std::string printf(const char *format, ...); // check_syntax off
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-security"
+template <typename... Args> std::string printf(const std::string format, Args... args) {
+  const int len = std::snprintf(nullptr, 0, format.c_str(), args...) + 1;
+  VLA(buf, char, len);
+  std::snprintf(buf, len, format.c_str(), args...);
+  return std::string(buf);
+}
+#pragma GCC diagnostic pop
 
 std::string strip(std::string_view string, std::string_view ws = {" \0\t\r\n", 5}, bool left = true, bool right = true);
 
@@ -92,10 +101,10 @@ void replace(std::string &str, std::string_view from, std::string_view to);
 std::vector<std::string> split(std::string_view string,
                                std::string_view delimiters = " \t\n",
                                bool ignore_empty_fields = false,
-                               size_t num = std::numeric_limits<size_t>::max());
+                               std::optional<size_t> num = std::nullopt);
 
 std::vector<std::string>
-split_lines(std::string_view string, bool ignore_empty_fields = true, size_t num = std::numeric_limits<size_t>::max());
+split_lines(std::string_view string, bool ignore_empty_fields = true, std::optional<size_t> num = std::nullopt);
 
 /*
 inline int round (default_type x)
@@ -138,7 +147,7 @@ template <class T> inline T to(std::string_view string) {
   T value;
   stream >> value;
   if (stream.fail()) {
-    if (std::is_floating_point<T>::value) {
+    if (MR::is_floating_point<T>::value) {
       const std::string lstring = lowercase(stripped);
       if (lstring == "nan")
         return std::numeric_limits<T>::quiet_NaN();
@@ -204,7 +213,7 @@ template <> inline cfloat to<cfloat>(std::string_view string) {
       second.push_back('1');
     try {
       candidates.push_back(cfloat{to<float>(first), to<float>(second)});
-    } catch (Exception &) {
+    } catch (Exception &) { // NOLINT(bugprone-empty-catch)
     }
   }
 
@@ -261,7 +270,7 @@ template <> inline cdouble to<cdouble>(std::string_view string) {
       second.push_back('1');
     try {
       candidates.push_back(cdouble{to<double>(first), to<double>(second)});
-    } catch (Exception &) {
+    } catch (Exception &) { // NOLINT(bugprone-empty-catch)
     }
   }
 
@@ -289,7 +298,7 @@ std::vector<IntType> parse_ints(std::string_view spec, const IntType last = std:
     throw Exception("integer sequence specifier is empty");
 
   auto to_unsigned = [&](const SignedIntType value) {
-    if (std::is_unsigned<IntType>::value && value < 0)
+    if (MR::is_unsigned<IntType>::value && value < 0)
       throw Exception("Impermissible negative value present in sequence \"" + spec + "\"");
     return IntType(value);
   };

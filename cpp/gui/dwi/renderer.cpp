@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -14,7 +14,9 @@
  * For more details, see http://www.mrtrix.org/.
  */
 
+#include <array>
 #include <map>
+#include <vector>
 
 #include "dwi/renderer.h"
 #include "gui.h"
@@ -30,7 +32,7 @@ Renderer::Renderer(QOpenGLWidget *widget)
   // CONF default: 1,1,0 (yellow)
   // CONF The default colour to use for objects (i.e. SH glyphs) when not
   // CONF colouring by direction.
-  File::Config::get_RGB("ObjectColor", object_color, 1.0, 1.0, 0.0);
+  object_color = File::Config::get_RGB("ObjectColor", {1.0, 1.0, 0.0});
 }
 
 void Renderer::start(const Projection &projection,
@@ -62,13 +64,13 @@ void Renderer::start(const Projection &projection,
   gl::UniformMatrix4fv(gl::GetUniformLocation(shader, "MVP"), 1, gl::FALSE_, projection.modelview_projection());
   if (colour_relative_to_projection)
     gl::UniformMatrix4fv(gl::GetUniformLocation(shader, "rotation"), 1, gl::FALSE_, *colour_relative_to_projection);
-  gl::Uniform3fv(gl::GetUniformLocation(shader, "light_pos"), 1, lighting.lightpos);
+  gl::Uniform3fv(gl::GetUniformLocation(shader, "light_pos"), 1, lighting.lightpos.data());
   gl::Uniform1f(gl::GetUniformLocation(shader, "ambient"), lighting.ambient);
   gl::Uniform1f(gl::GetUniformLocation(shader, "diffuse"), lighting.diffuse);
   gl::Uniform1f(gl::GetUniformLocation(shader, "specular"), lighting.specular);
   gl::Uniform1f(gl::GetUniformLocation(shader, "shine"), lighting.shine);
   gl::Uniform1f(gl::GetUniformLocation(shader, "scale"), scale);
-  gl::Uniform3fv(gl::GetUniformLocation(shader, "constant_color"), 1, object_color);
+  gl::Uniform3fv(gl::GetUniformLocation(shader, "constant_color"), 1, object_color.data());
   reverse_ID = gl::GetUniformLocation(shader, "reverse");
   origin_ID = gl::GetUniformLocation(shader, "origin");
 }
@@ -226,15 +228,15 @@ std::string Renderer::Shader::geometry_shader_source() const {
               "uniform vec3 origin;\n"
               "uniform float scale;\n"
               "uniform int reverse;\n"
-              "in vec3 vertex_orig_direction[], vertex_orig_position[], vertex_orig_color[];\n"
-              "in float orig_amplitude[];\n"
+              "in vec3 vertex_orig_direction[], vertex_orig_position[], vertex_orig_color[];\n" // check_syntax off
+              "in float orig_amplitude[];\n"                                                    // check_syntax off
               "out vec3 vertex_position, vertex_color, vertex_normal;\n"
               "out float amplitude;\n"
               "void main() {\n"
               "  vec3 mean_dir = normalize (vertex_orig_direction[0] + vertex_orig_direction[1] + "
               "vertex_orig_direction[2]);\n"
-              "  vec3 vertices[3];\n"
-              "  vec3 positions[3];\n"
+              "  vec3 vertices[3];\n"  // check_syntax off
+              "  vec3 positions[3];\n" // check_syntax off
               "  for (int v = 0; v < 3; ++v) {\n"
               "    if (dot (mean_dir, vertex_orig_direction[v]) > 0.0)\n"
               "      vertices[v] = vertex_orig_position[v];\n"
@@ -312,11 +314,11 @@ void Renderer::SH::initGL() {
 
   half_sphere.vertex_buffer.bind(gl::ARRAY_BUFFER);
   gl::EnableVertexAttribArray(0);
-  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(Shapes::HalfSphere::Vertex), (void *)0);
+  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(Shapes::HalfSphere::Vertex), nullptr);
 
   surface_buffer.bind(gl::ARRAY_BUFFER);
   gl::EnableVertexAttribArray(1);
-  gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), nullptr);
 
   half_sphere.index_buffer.bind();
   GL_CHECK_ERROR;
@@ -331,7 +333,7 @@ void Renderer::SH::bind() {
 void Renderer::SH::set_data(const vector_t &r_del_daz, int /*buffer_ID*/) const {
   surface_buffer.bind(gl::ARRAY_BUFFER);
   gl::BufferData(gl::ARRAY_BUFFER, r_del_daz.size() * sizeof(float), &r_del_daz[0], gl::STREAM_DRAW);
-  gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), nullptr);
 }
 
 void Renderer::SH::update_mesh(const size_t lod, const int lmax) {
@@ -422,7 +424,7 @@ void Renderer::Tensor::initGL() {
 
   half_sphere.vertex_buffer.bind(gl::ARRAY_BUFFER);
   gl::EnableVertexAttribArray(0);
-  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(Shapes::HalfSphere::Vertex), (void *)0);
+  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(Shapes::HalfSphere::Vertex), nullptr);
 
   half_sphere.index_buffer.bind();
   GL_CHECK_ERROR;
@@ -491,11 +493,11 @@ void Renderer::Dixel::initGL() {
 
   vertex_buffer.bind(gl::ARRAY_BUFFER);
   gl::EnableVertexAttribArray(0);
-  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), nullptr);
 
   value_buffer.bind(gl::ARRAY_BUFFER);
   gl::EnableVertexAttribArray(1);
-  gl::VertexAttribPointer(1, 1, gl::FLOAT, gl::FALSE_, sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(1, 1, gl::FLOAT, gl::FALSE_, sizeof(GLfloat), nullptr);
   GL_CHECK_ERROR;
 }
 
@@ -512,7 +514,7 @@ void Renderer::Dixel::set_data(const vector_t &data, int /*buffer_ID*/) const {
   VAO.bind();
   value_buffer.bind(gl::ARRAY_BUFFER);
   gl::BufferData(gl::ARRAY_BUFFER, vertex_count * sizeof(GLfloat), &data[0], gl::STREAM_DRAW);
-  gl::VertexAttribPointer(1, 1, gl::FLOAT, gl::FALSE_, sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(1, 1, gl::FLOAT, gl::FALSE_, sizeof(GLfloat), nullptr);
   GL_CHECK_ERROR;
 }
 
@@ -564,7 +566,7 @@ void Renderer::Dixel::update_dixels(const MR::DWI::Directions::Set &dirs) {
   VAO.bind();
   vertex_buffer.bind(gl::ARRAY_BUFFER);
   gl::BufferData(gl::ARRAY_BUFFER, dirs.size() * sizeof(Eigen::Vector3f), &directions_data[0], gl::STATIC_DRAW);
-  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), (void *)0);
+  gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, 3 * sizeof(GLfloat), nullptr);
   index_buffer.bind();
   gl::BufferData(
       gl::ELEMENT_ARRAY_BUFFER, indices_data.size() * sizeof(std::array<GLint, 3>), &indices_data[0], gl::STATIC_DRAW);

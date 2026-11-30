@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -26,7 +26,7 @@ namespace MR::DWI::Tractography::GT {
 
 ExternalEnergyComputer::ExternalEnergyComputer(Stats &stat, Header &dwiheader, const Properties &props)
     : EnergyComputer(stat),
-      dwi(dwiheader.get_image<float>().with_direct_io(3)),
+      dwi(dwiheader.get_image<float>(DirectIO{3})),
       T(Transform(dwiheader).scanner2voxel),
       lmax(props.Lmax),
       ncols(Math::SH::NforL(lmax)),

@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -15,17 +15,24 @@
  */
 
 #include "mrview/tool/tractography/tractogram.h"
+
+#include <cstddef>
+#include <cstdint>
+
 #include "dwi/tractography/file.h"
 #include "dwi/tractography/properties.h"
 #include "dwi/tractography/scalar_file.h"
+#include "dwi/tractography/validate.h"
 #include "file/matrix.h"
 #include "mrview/mode/base.h"
 #include "mrview/window.h"
+#include "opengl/gl_core_3_3.h"
 #include "opengl/lighting.h"
 #include "progressbar.h"
 #include "projection.h"
 
-const size_t MAX_BUFFER_SIZE = 2796200; // number of points to fill 32MB
+const size_t MAX_BUFFER_SIZE = 2796200;                      // number of points to fill 32MB
+constexpr uint32_t PRIMITIVE_RESTART_SENTINEL = 0xFFFFFFFFu; // Primitive restart index for UNSIGNED_INT
 
 namespace MR::GUI::MRView::Tool {
 const int Tractogram::track_padding;
@@ -113,22 +120,22 @@ std::string Tractogram::Shader::geometry_shader_source(const Displayable &) {
                        "uniform float downscale_factor;\n"
                        "uniform mat4 MV;\n"
 
-                       "in vec3 v_tangent[];\n"
-                       "in vec2 v_end[];\n";
+                       "in vec3 v_tangent[];\n" // check_syntax off
+                       "in vec2 v_end[];\n";    // check_syntax off
 
   if (threshold_type != TrackThresholdType::None)
-    source += "in float v_amp[];\n"
+    source += "in float v_amp[];\n" // check_syntax off
               "out float g_amp;\n";
 
   if (do_crop_to_slab)
-    source += "in float v_include[];\n"
+    source += "in float v_include[];\n" // check_syntax off
               "out float g_include;\n";
 
   if (use_lighting || color_type == TrackColourType::Direction)
     source += "out vec3 g_tangent;\n";
 
   if (color_type == TrackColourType::ScalarFile || color_type == TrackColourType::Ends)
-    source += "in vec3 v_colour[];\n"
+    source += "in vec3 v_colour[];\n" // check_syntax off
               "out vec3 fColour;\n";
 
   if (use_lighting)
@@ -239,8 +246,7 @@ std::string Tractogram::Shader::fragment_shader_source(const Displayable &displa
     source += using_geom ? "  colour = abs (normalize (g_tangent));\n" : "  colour = abs (normalize (v_tangent));\n";
     break;
   case TrackColourType::ScalarFile:
-    source += using_geom ? "  colour = fColour;\n" : "  colour = v_colour;\n";
-    break;
+    [[fallthrough]];
   case TrackColourType::Ends:
     source += using_geom ? "  colour = fColour;\n" : "  colour = v_colour;\n";
     break;
@@ -307,15 +313,13 @@ void Tractogram::Shader::update(const Displayable &object) {
   Displayable::Shader::update(object);
 }
 
-Tractogram::Tractogram(Tractography &tool, std::string_view filename)
-    : Displayable(filename),
+Tractogram::Tractogram(Tractography &tool, const std::filesystem::path &filepath)
+    : Displayable(filepath),
       show_colour_bar(true),
       original_fov(NaNF),
       line_thickness(0.f),
-      intensity_scalar_filename(std::string()),
-      threshold_scalar_filename(std::string()),
       tractography_tool(tool),
-      filename(filename),
+      filepath(filepath),
       color_type(TrackColourType::Direction),
       threshold_type(TrackThresholdType::None),
       geometry_type(default_tract_geom),
@@ -341,6 +345,8 @@ Tractogram::~Tractogram() {
     gl::DeleteBuffers(intensity_scalar_buffers.size(), &intensity_scalar_buffers[0]);
   if (!threshold_scalar_buffers.empty())
     gl::DeleteBuffers(threshold_scalar_buffers.size(), &threshold_scalar_buffers[0]);
+  if (!element_buffers.empty())
+    gl::DeleteBuffers(element_buffers.size(), &element_buffers[0]);
   GL::assert_context_is_current();
 }
 
@@ -379,7 +385,7 @@ void Tractogram::render(const Projection &transform) {
 
   if (tractography_tool.use_lighting) {
     gl::UniformMatrix4fv(gl::GetUniformLocation(track_shader, "MV"), 1, gl::FALSE_, transform.modelview());
-    gl::Uniform3fv(gl::GetUniformLocation(track_shader, "light_pos"), 1, tractography_tool.lighting->lightpos);
+    gl::Uniform3fv(gl::GetUniformLocation(track_shader, "light_pos"), 1, tractography_tool.lighting->lightpos.data());
     gl::Uniform1f(gl::GetUniformLocation(track_shader, "ambient"), tractography_tool.lighting->ambient);
     gl::Uniform1f(gl::GetUniformLocation(track_shader, "diffuse"), tractography_tool.lighting->diffuse);
     gl::Uniform1f(gl::GetUniformLocation(track_shader, "specular"), tractography_tool.lighting->specular);
@@ -389,10 +395,11 @@ void Tractogram::render(const Projection &transform) {
   if (!std::isfinite(original_fov)) {
     // set line thickness once upon loading, but don't touch it after that:
     // it shouldn't change when the background image changes
-    default_type dim[] = {window().image()->header().size(0) * window().image()->header().spacing(0),
-                          window().image()->header().size(1) * window().image()->header().spacing(1),
-                          window().image()->header().size(2) * window().image()->header().spacing(2)};
-    original_fov = std::pow(dim[0] * dim[1] * dim[2], 1.0f / 3.0f);
+    const std::array<default_type, 3> dim = {
+        window().image()->header().size(0) * window().image()->header().spacing(0),  //
+        window().image()->header().size(1) * window().image()->header().spacing(1),  //
+        window().image()->header().size(2) * window().image()->header().spacing(2)}; //
+    original_fov = std::pow(dim[0] * dim[1] * dim[2], 1.0F / 3.0F);
   }
 
   float line_thickness_screenspace = Tractogram::default_line_thickness * std::exp(2.0e-3f * line_thickness) *
@@ -453,18 +460,23 @@ inline void Tractogram::render_streamlines() {
       case TrackColourType::Ends:
         gl::BindBuffer(gl::ARRAY_BUFFER, colour_buffers[buf]);
         gl::EnableVertexAttribArray(3);
-        gl::VertexAttribPointer(3,
-                                3,
-                                gl::FLOAT,
-                                gl::FALSE_,
-                                3 * sample_stride * sizeof(float),
-                                (void *)(3 * sample_stride * sizeof(float)));
+        gl::VertexAttribPointer(
+            3,
+            3,
+            gl::FLOAT,
+            gl::FALSE_,
+            static_cast<GLsizei>(3 * static_cast<unsigned long>(sample_stride) * sizeof(float)),
+            reinterpret_cast<void *>(3 * static_cast<unsigned long>(sample_stride) * sizeof(float)));
         break;
       case TrackColourType::ScalarFile:
         gl::BindBuffer(gl::ARRAY_BUFFER, intensity_scalar_buffers[buf]);
         gl::EnableVertexAttribArray(3);
-        gl::VertexAttribPointer(
-            3, 1, gl::FLOAT, gl::FALSE_, sample_stride * sizeof(float), (void *)(sample_stride * sizeof(float)));
+        gl::VertexAttribPointer(3,
+                                1,
+                                gl::FLOAT,
+                                gl::FALSE_,
+                                static_cast<GLsizei>(sample_stride * sizeof(float)),
+                                reinterpret_cast<void *>(sample_stride * sizeof(float)));
         break;
       default:
         break;
@@ -473,19 +485,36 @@ inline void Tractogram::render_streamlines() {
       if (threshold_type == TrackThresholdType::SeparateFile) {
         gl::BindBuffer(gl::ARRAY_BUFFER, threshold_scalar_buffers[buf]);
         gl::EnableVertexAttribArray(4);
-        gl::VertexAttribPointer(
-            4, 1, gl::FLOAT, gl::FALSE_, sample_stride * sizeof(float), (void *)(sample_stride * sizeof(float)));
+        gl::VertexAttribPointer(4,
+                                1,
+                                gl::FLOAT,
+                                gl::FALSE_,
+                                static_cast<GLsizei>(sample_stride * sizeof(float)),
+                                reinterpret_cast<void *>(sample_stride * sizeof(float)));
       }
 
       gl::BindBuffer(gl::ARRAY_BUFFER, vertex_buffers[buf]);
       gl::EnableVertexAttribArray(0);
-      gl::VertexAttribPointer(
-          0, 3, gl::FLOAT, gl::FALSE_, 3 * sample_stride * sizeof(float), (void *)(3 * sample_stride * sizeof(float)));
+      gl::VertexAttribPointer(0,
+                              3,
+                              gl::FLOAT,
+                              gl::FALSE_,
+                              static_cast<GLsizei>(3 * static_cast<unsigned long>(sample_stride) * sizeof(float)),
+                              reinterpret_cast<void *>(3 * static_cast<unsigned long>(sample_stride) * sizeof(float)));
       gl::EnableVertexAttribArray(1);
-      gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, 3 * sample_stride * sizeof(float), (void *)0);
+      gl::VertexAttribPointer(1,
+                              3,
+                              gl::FLOAT,
+                              gl::FALSE_,
+                              static_cast<GLsizei>(3 * static_cast<unsigned long>(sample_stride) * sizeof(float)),
+                              nullptr);
       gl::EnableVertexAttribArray(2);
-      gl::VertexAttribPointer(
-          2, 3, gl::FLOAT, gl::FALSE_, 3 * sample_stride * sizeof(float), (void *)(6 * sample_stride * sizeof(float)));
+      gl::VertexAttribPointer(2,
+                              3,
+                              gl::FLOAT,
+                              gl::FALSE_,
+                              static_cast<GLsizei>(3 * static_cast<unsigned long>(sample_stride) * sizeof(float)),
+                              reinterpret_cast<void *>(6 * static_cast<unsigned long>(sample_stride) * sizeof(float)));
 
       for (size_t j = 0, M = track_sizes[buf].size(); j < M; ++j) {
         track_sizes[buf][j] = static_cast<GLint>(
@@ -509,7 +538,16 @@ inline void Tractogram::render_streamlines() {
 
     auto mode = geometry_type == TrackGeometryType::Points ? gl::POINTS : gl::LINE_STRIP;
 
-    gl::MultiDrawArrays(mode, &track_starts[buf][0], &track_sizes[buf][0], num_tracks_per_buffer[buf]);
+    if (mode == gl::POINTS) {
+      gl::MultiDrawArrays(mode, &track_starts[buf][0], &track_sizes[buf][0], num_tracks_per_buffer[buf]);
+    } else if (element_counts[buf] > 0 && element_buffers[buf] != 0) {
+      // Use the EBO stored with this VAO to render all tracks in this chunk
+      gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, element_buffers[buf]);
+      gl::Enable(gl::PRIMITIVE_RESTART);
+      gl::PrimitiveRestartIndex(PRIMITIVE_RESTART_SENTINEL);
+      gl::DrawElements(gl::LINE_STRIP, element_counts[buf], gl::UNSIGNED_INT, nullptr);
+      gl::Disable(gl::PRIMITIVE_RESTART);
+    }
   }
 
   vao_dirty = false;
@@ -547,7 +585,7 @@ void Tractogram::load_tracks() {
   GL::Context::Grab context;
   GL::assert_context_is_current();
 
-  DWI::Tractography::Reader<float> file(filename, properties);
+  DWI::Tractography::Reader<float> file(filepath, properties);
   DWI::Tractography::Streamline<float> tck;
   std::vector<Eigen::Vector3f> buffer;
   std::vector<GLint> starts;
@@ -614,7 +652,7 @@ void Tractogram::load_end_colours() {
       const size_t tck_length = original_track_sizes[buffer_index][buffer_tck_counter];
 
       // Includes pre- and post-padding to coincide with tracks buffer
-      for (size_t i = 0; i != tck_length + (2 * track_padding); ++i)
+      for (size_t i = 0; i != tck_length + static_cast<size_t>(2 * track_padding); ++i)
         buffer.push_back(colour);
     }
     load_end_colours_onto_GPU(buffer);
@@ -625,7 +663,7 @@ void Tractogram::load_end_colours() {
   GL::assert_context_is_current();
 }
 
-void Tractogram::load_intensity_track_scalars(std::string_view filename) {
+void Tractogram::load_intensity_track_scalars(const std::filesystem::path &filepath) {
   // Make sure to set graphics context!
   // We're setting up vertex array objects
   GL::Context::Grab context;
@@ -637,10 +675,10 @@ void Tractogram::load_intensity_track_scalars(std::string_view filename) {
   std::vector<float> buffer;
   DWI::Tractography::TrackScalar<float> tck_scalar;
 
-  if (Path::has_suffix(filename, ".tsf")) {
+  if (filepath.extension() == ".tsf") {
     DWI::Tractography::Properties scalar_properties;
-    DWI::Tractography::ScalarReader<float> file(filename, scalar_properties);
-    DWI::Tractography::check_properties_match(properties, scalar_properties, ".tck / .tsf");
+    DWI::Tractography::ScalarReader<float> file(filepath, scalar_properties);
+    DWI::Tractography::validate_tsf_properties(properties, scalar_properties, ".tck / .tsf pair");
     size_t tck_count = 0;
     while (file(tck_scalar)) {
 
@@ -673,7 +711,7 @@ void Tractogram::load_intensity_track_scalars(std::string_view filename) {
       load_intensity_scalars_onto_GPU(buffer, tck_count);
     file.close();
   } else {
-    const Eigen::VectorXf scalars = File::Matrix::load_vector<float>(filename);
+    const Eigen::VectorXf scalars = File::Matrix::load_vector<float>(filepath);
     size_t total_num_tracks = 0;
     for (std::vector<size_t>::const_iterator i = num_tracks_per_buffer.begin(); i != num_tracks_per_buffer.end(); ++i)
       total_num_tracks += *i;
@@ -708,7 +746,7 @@ void Tractogram::load_intensity_track_scalars(std::string_view filename) {
     }
   }
   assert(intensity_scalar_buffers.size() == vertex_buffers.size());
-  intensity_scalar_filename = filename;
+  intensity_scalar_path = filepath;
   this->set_windowing(value_min, value_max);
   if (!std::isfinite(greaterthan))
     greaterthan = value_max;
@@ -717,7 +755,7 @@ void Tractogram::load_intensity_track_scalars(std::string_view filename) {
   GL::assert_context_is_current();
 }
 
-void Tractogram::load_threshold_track_scalars(std::string_view filename) {
+void Tractogram::load_threshold_track_scalars(const std::filesystem::path &filepath) {
   // Make sure to set graphics context!
   // We're setting up vertex array objects
   GL::Context::Grab context;
@@ -729,10 +767,10 @@ void Tractogram::load_threshold_track_scalars(std::string_view filename) {
   std::vector<float> buffer;
   DWI::Tractography::TrackScalar<float> tck_scalar;
 
-  if (Path::has_suffix(filename, ".tsf")) {
+  if (filepath.extension() == ".tsf") {
     DWI::Tractography::Properties scalar_properties;
-    DWI::Tractography::ScalarReader<float> file(filename, scalar_properties);
-    DWI::Tractography::check_properties_match(properties, scalar_properties, ".tck / .tsf");
+    DWI::Tractography::ScalarReader<float> file(filepath, scalar_properties);
+    DWI::Tractography::validate_tsf_properties(properties, scalar_properties, ".tck / .tsf pair");
     size_t tck_count = 0;
     while (file(tck_scalar)) {
 
@@ -765,7 +803,7 @@ void Tractogram::load_threshold_track_scalars(std::string_view filename) {
       load_threshold_scalars_onto_GPU(buffer, tck_count);
     file.close();
   } else {
-    const Eigen::VectorXf scalars = File::Matrix::load_vector<float>(filename);
+    const Eigen::VectorXf scalars = File::Matrix::load_vector<float>(filepath);
     size_t total_num_tracks = 0;
     for (std::vector<size_t>::const_iterator i = num_tracks_per_buffer.begin(); i != num_tracks_per_buffer.end(); ++i)
       total_num_tracks += *i;
@@ -800,7 +838,7 @@ void Tractogram::load_threshold_track_scalars(std::string_view filename) {
     }
   }
   assert(threshold_scalar_buffers.size() == vertex_buffers.size());
-  threshold_scalar_filename = filename;
+  threshold_scalar_path = filepath;
   greaterthan = threshold_max;
   lessthan = threshold_min;
 
@@ -824,7 +862,7 @@ void Tractogram::erase_intensity_scalar_data() {
     gl::DeleteBuffers(intensity_scalar_buffers.size(), &intensity_scalar_buffers[0]);
     intensity_scalar_buffers.clear();
   }
-  intensity_scalar_filename.clear();
+  intensity_scalar_path.clear();
   GL::assert_context_is_current();
 }
 
@@ -835,7 +873,7 @@ void Tractogram::erase_threshold_scalar_data() {
     gl::DeleteBuffers(threshold_scalar_buffers.size(), &threshold_scalar_buffers[0]);
     threshold_scalar_buffers.clear();
   }
-  threshold_scalar_filename.clear();
+  threshold_scalar_path.clear();
   threshold_min = NaNF;
   threshold_max = NaNF;
   set_use_discard_lower(false);
@@ -892,6 +930,34 @@ void Tractogram::load_tracks_onto_GPU(std::vector<Eigen::Vector3f> &buffer,
   original_track_starts.push_back(starts);
   original_track_sizes.push_back(sizes);
   num_tracks_per_buffer.push_back(tck_count);
+
+  // Build an index buffer for this chunk of tracks
+  std::vector<uint32_t> chunk_indices;
+  for (size_t t = 0; t < sizes.size(); ++t) {
+    const GLint start = starts[t];
+    const GLint n = sizes[t];
+    if (n < 2)
+      continue;
+    for (GLint k = 0; k < n; ++k)
+      chunk_indices.push_back(static_cast<uint32_t>(start + k));
+    chunk_indices.push_back(PRIMITIVE_RESTART_SENTINEL);
+  }
+
+  if (!chunk_indices.empty()) {
+    GLuint ebo = 0;
+    gl::GenBuffers(1, &ebo);
+    // bind to the VAO so that ELEMENT_ARRAY_BUFFER is part of VAO state
+    gl::BindVertexArray(vertex_array_object);
+    gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, ebo);
+    gl::BufferData(
+        gl::ELEMENT_ARRAY_BUFFER, chunk_indices.size() * sizeof(uint32_t), chunk_indices.data(), gl::STATIC_DRAW);
+    element_buffers.push_back(ebo);
+    element_counts.push_back(static_cast<GLsizei>(chunk_indices.size()));
+  } else {
+    // keep arrays aligned with other per-chunk vectors
+    element_buffers.push_back(0);
+    element_counts.push_back(0);
+  }
 
   buffer.clear();
   starts.clear();

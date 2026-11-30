@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <array>
 #include <map>
 
 #include "image.h"
@@ -311,8 +312,8 @@ private:
   FileDataVector edge_values_from_file_alpha;
 
   // Limits on drawing line thicknesses from OpenGL
-  GLint line_thickness_range_aliased[2];
-  GLint line_thickness_range_smooth[2];
+  std::array<GLint, 2> line_thickness_range_aliased;
+  std::array<GLint, 2> line_thickness_range_smooth;
 
   // Classes to receive inputs from the colourmap buttons and act accordingly
   NodeColourObserver node_colourmap_observer;
@@ -321,8 +322,8 @@ private:
   // Helper functions
   void clear_all();
   void enable_all(const bool);
-  void initialise(std::string_view);
-  void add_matrices(const std::vector<std::string> &);
+  void initialise(const std::filesystem::path &);
+  void add_matrices(const std::vector<std::filesystem::path> &);
 
   void draw_nodes(const Projection &);
   void draw_edges(const Projection &);

@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -15,10 +15,13 @@
  */
 
 #include "mrview/mode/volume.h"
+
 #include "file/config.h"
+#include "mrtrix.h"
 #include "mrview/adjust_button.h"
 #include "mrview/tool/base.h"
 #include "mrview/tool/view.h"
+#include "opengl/gl_core_3_3.h"
 #include "opengl/lighting.h"
 
 namespace MR::GUI::MRView::Mode {
@@ -49,10 +52,10 @@ std::string Volume::Shader::vertex_shader_source(const Displayable &) {
 std::string Volume::Shader::fragment_shader_source(const Displayable &object) {
   std::vector<std::pair<GL::vec4, bool>> clip = mode.get_active_clip_planes();
   const bool AND = mode.get_clipintersectionmodestate();
-  std::string clip_color_spec = File::Config::get("MRViewClipPlaneColour");
+  const auto clip_color_spec = File::Config::get("MRViewClipPlaneColour");
   std::vector<float> clip_color = {1.0, 0.0, 0.0, 0.1};
-  if (!clip_color_spec.empty()) {
-    auto colour = parse_floats(clip_color_spec);
+  if (clip_color_spec.has_value()) {
+    auto colour = parse_floats(clip_color_spec.value());
     if (colour.size() != 4)
       WARN("malformed config file entry for \"MRViewClipPlaneColour\" - expected 4 comma-separated values");
     clip_color = {static_cast<float>(colour[0]),
@@ -346,18 +349,19 @@ void Volume::paint(Projection &projection) {
     volume_VI.bind(gl::ELEMENT_ARRAY_BUFFER);
 
     gl::EnableVertexAttribArray(0);
-    gl::VertexAttribPointer(0, 3, gl::BYTE, gl::FALSE_, 4 * sizeof(GLbyte), (void *)0);
+    gl::VertexAttribPointer(0, 3, gl::BYTE, gl::FALSE_, 4 * sizeof(GLbyte), nullptr);
 
-    GLbyte vertices[] = {0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0,
-                         1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0};
-    gl::BufferData(gl::ARRAY_BUFFER, sizeof(vertices), vertices, gl::STATIC_DRAW);
+    static const std::array<GLbyte, 32> vertices = {                                                 //
+                                                    0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0,  //
+                                                    1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0}; //
+    gl::BufferData(gl::ARRAY_BUFFER, sizeof(vertices), vertices.data(), gl::STATIC_DRAW);
   } else {
     volume_VAO.bind();
     volume_VI.bind(gl::ELEMENT_ARRAY_BUFFER);
   }
 
   GL_CHECK_ERROR;
-  GLubyte indices[12];
+  std::array<GLubyte, 12> indices;
 
   if (ray[0] < 0) {
     indices[0] = 4;
@@ -395,7 +399,7 @@ void Volume::paint(Projection &projection) {
     indices[11] = 4;
   }
 
-  gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, gl::STREAM_DRAW);
+  gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, sizeof(indices), indices.data(), gl::STREAM_DRAW);
 
   image()->update_texture3D();
   image()->set_use_transparency(true);
@@ -468,11 +472,12 @@ void Volume::paint(Projection &projection) {
   gl::DepthMask(gl::FALSE_);
   gl::ActiveTexture(gl::TEXTURE0);
 
-  const GLsizei counts[] = {4, 4, 4};
-  const GLvoid *starts[] = {reinterpret_cast<void *>(0), reinterpret_cast<void *>(4), reinterpret_cast<void *>(8)};
+  static const std::array<GLsizei, 3> counts = {4, 4, 4};
+  static const std::array<GLvoid *, 3> starts = {
+      reinterpret_cast<void *>(0), reinterpret_cast<void *>(4), reinterpret_cast<void *>(8)};
 
   GL_CHECK_ERROR;
-  gl::MultiDrawElements(gl::TRIANGLE_FAN, counts, gl::UNSIGNED_BYTE, starts, 3);
+  gl::MultiDrawElements(gl::TRIANGLE_FAN, counts.data(), gl::UNSIGNED_BYTE, starts.data(), 3);
   GL_CHECK_ERROR;
   image()->stop(volume_shader);
   GL_CHECK_ERROR;
@@ -485,7 +490,7 @@ void Volume::paint(Projection &projection) {
 }
 
 inline Tool::View *Volume::get_view_tool() const {
-  Tool::Dock *dock = dynamic_cast<Tool::__Action__ *>(window().tools()->actions()[0])->dock;
+  Tool::Dock *dock = dynamic_cast<Tool::ActionWrapper *>(window().tools()->actions()[0])->dock;
   if (!dock)
     return nullptr;
   return dynamic_cast<Tool::View *>(dock->tool);

@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -31,7 +31,7 @@ App::App(int &cmdline_argc, char **cmdline_argv) : QApplication(cmdline_argc, cm
 
   QLocale::setDefault(QLocale::c());
   std::locale::global(std::locale::classic());
-  std::setlocale(LC_ALL, "C");
+  std::setlocale(LC_ALL, "C"); // NOLINT(concurrency-mt-unsafe)
 
   setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 

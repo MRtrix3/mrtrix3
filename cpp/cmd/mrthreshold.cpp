@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -14,10 +14,15 @@
  * For more details, see http://www.mrtrix.org/.
  */
 
+#include <filesystem>
+#include <optional>
+
 #include "command.h"
+#include "enum.h"
 #include "exception.h"
 #include "image.h"
 #include "image_helpers.h"
+#include "types.h"
 
 #include "adapter/replicate.h"
 #include "adapter/subset.h"
@@ -27,8 +32,7 @@
 using namespace MR;
 using namespace App;
 
-enum class operator_type { LT, LE, GE, GT, UNDEFINED };
-const std::vector<std::string> operator_list = {"lt", "le", "ge", "gt"};
+enum class operator_type { LT, LE, GE, GT };
 
 // clang-format off
 void usage() {
@@ -126,9 +130,9 @@ void usage() {
   + OptionGroup ("Threshold application modifiers")
 
   + Option ("comparison", "comparison operator to use when applying the threshold; "
-                          "options are: " + join(operator_list, ",")
+                          "options are: " + MR::Enum::join<operator_type>()
                           + " (default = \"le\" for -bottom; \"ge\" otherwise)")
-    + Argument ("choice").type_choice (operator_list)
+    + Argument ("choice").type_choice<operator_type>()
 
   + Option ("invert", "invert the output binary mask "
                       "(equivalent to flipping the operator;"
@@ -297,8 +301,8 @@ void apply(Image<value_type> &in,
            const value_type threshold,
            const operator_type comp,
            const bool mask_out) {
-  const T true_value = std::is_floating_point<T>::value ? 1.0 : true;
-  const T false_value = std::is_floating_point<T>::value ? std::numeric_limits<T>::quiet_NaN() : false;
+  const T true_value = MR::is_floating_point<T>::value ? 1.0 : true;
+  const T false_value = MR::is_floating_point<T>::value ? std::numeric_limits<T>::quiet_NaN() : false;
 
   std::function<bool(value_type, value_type)> func;
   switch (comp) {
@@ -314,8 +318,6 @@ void apply(Image<value_type> &in,
   case operator_type::GT:
     func = [](const value_type in, const value_type ref) { return in > ref; };
     break;
-  case operator_type::UNDEFINED:
-    assert(0);
   }
 
   if (mask_out) {
@@ -337,7 +339,7 @@ void apply(Image<value_type> &in,
 template <typename T>
 void execute(Image<value_type> &in,
              Image<bool> &mask,
-             std::string_view out_path,
+             const std::optional<std::filesystem::path> &out_path,
              const default_type abs,
              const default_type percentile,
              const ssize_t bottom,
@@ -346,13 +348,12 @@ void execute(Image<value_type> &in,
              const bool all_volumes,
              const operator_type op,
              const bool mask_out) {
-  const bool to_cout = out_path.empty();
   Image<T> out;
-  if (!to_cout) {
+  if (out_path.has_value()) {
     Header header_out(in);
     header_out.datatype() = DataType::from<T>();
     header_out.datatype().set_byte_order_native();
-    out = Image<T>::create(out_path, header_out);
+    out = Image<T>::create(out_path.value(), header_out);
   }
 
   // Branch based on whether or not we need to process each image volume individually
@@ -360,7 +361,17 @@ void execute(Image<value_type> &in,
 
     // Do one volume at a time
     // If writing to cout, also add a newline between each volume
-    if (to_cout) {
+    if (out.valid()) {
+
+      for (auto l = Loop("Determining and applying per-volume thresholds", 3, in.ndim())(in); l; ++l) {
+        LogLevelLatch latch(App::log_level - 1);
+        const default_type threshold = calculate(in, mask, 3, abs, percentile, bottom, top, ignore_zero);
+        assign_pos_of(in, 3).to(out);
+        apply(in, mask, out, 3, static_cast<value_type>(threshold), op, mask_out);
+      }
+
+    } else {
+
       LogLevelLatch latch(App::log_level - 1);
       bool is_first_loop = true;
       for (auto l = Loop(3, in.ndim())(in); l; ++l) {
@@ -370,15 +381,6 @@ void execute(Image<value_type> &in,
           std::cout << "\n";
         const default_type threshold = calculate(in, mask, 3, abs, percentile, bottom, top, ignore_zero);
         std::cout << threshold;
-      }
-
-    } else {
-
-      for (auto l = Loop("Determining and applying per-volume thresholds", 3, in.ndim())(in); l; ++l) {
-        LogLevelLatch latch(App::log_level - 1);
-        const default_type threshold = calculate(in, mask, 3, abs, percentile, bottom, top, ignore_zero);
-        assign_pos_of(in, 3).to(out);
-        apply(in, mask, out, 3, static_cast<value_type>(threshold), op, mask_out);
       }
     }
 
@@ -390,10 +392,10 @@ void execute(Image<value_type> &in,
 
   // Process whole input image as a single block
   const default_type threshold = calculate(in, mask, in.ndim(), abs, percentile, bottom, top, ignore_zero);
-  if (to_cout)
-    std::cout << threshold;
-  else
+  if (out.valid())
     apply(in, mask, out, in.ndim(), static_cast<value_type>(threshold), op, mask_out);
+  else
+    std::cout << threshold;
 }
 
 void run() {
@@ -411,18 +413,19 @@ void run() {
     throw Exception("Cannot perform thresholding directly on complex image data");
   auto in = header_in.get_image<value_type>();
 
-  const bool to_cout = argument.size() == 1;
-  const std::string output_path = to_cout ? std::string("") : argument[1];
+  std::optional<std::filesystem::path> output_path;
+  if (argument.size() == 2)
+    output_path.emplace(argument[1]);
   const bool all_volumes = !get_options("allvolumes").empty();
   const bool ignore_zero = !get_options("ignorezero").empty();
   const bool use_nan = !get_options("nan").empty();
   const bool invert = !get_options("invert").empty();
+  const bool has_comparison = !get_options("comparison").empty();
 
   bool mask_out = !get_options("out_masked").empty();
 
-  auto opt = get_options("comparison");
-  operator_type comp = !opt.empty() ? operator_type(static_cast<MR::App::ParsedArgument::IntType>(opt[0][0]))
-                                    : (bottom >= 0 ? operator_type::LE : operator_type::GE);
+  const operator_type default_comp = bottom >= 0 ? operator_type::LE : operator_type::GE;
+  operator_type comp = get_option_choice<operator_type>("comparison", default_comp);
   if (invert) {
     switch (comp) {
     case operator_type::LT:
@@ -437,18 +440,15 @@ void run() {
     case operator_type::GT:
       comp = operator_type::LE;
       break;
-    case operator_type::UNDEFINED:
-      assert(0);
     }
   }
 
-  if (to_cout) {
+  if (!output_path.has_value()) {
     if (use_nan) {
       WARN("Option -nan ignored: has no influence when no output image is specified");
     }
-    if (!opt.empty()) {
+    if (has_comparison) {
       WARN("Option -comparison ignored: has no influence when no output image is specified");
-      comp = operator_type::UNDEFINED;
     }
     if (invert) {
       WARN("Option -invert ignored: has no influence when no output image is specified");
