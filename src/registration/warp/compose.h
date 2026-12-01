@@ -196,7 +196,7 @@ namespace MR
         check_dimensions (input, output, 0, 3);
 
         default_type max_norm_squared = 0.0;
-        ThreadedLoop (update).run (MaxNormSquaredFunctor (max_norm_squared), update);
+        ThreadedLoop (update, 0, 3).run (MaxNormSquaredFunctor (max_norm_squared), update);
         const default_type max_norm = std::sqrt (max_norm_squared);
         default_type min_vox_size = static_cast<default_type> (std::min (input.spacing(0), std::min (input.spacing(1), input.spacing(2))));
 
@@ -213,7 +213,7 @@ namespace MR
 
           // Scaling
           default_type scaled_step = step / scale_factor; // apply the step size and scale factor at once
-          ThreadedLoop (update).run (
+          ThreadedLoop (update, 0, 3).run (
                 [&scaled_step](Image<default_type>& update, Image<default_type>& scaled_update) {
                   scaled_update.row(3) = Eigen::Vector3d (update.row(3)) * scaled_step;
                 }, update, *scaled_update);
