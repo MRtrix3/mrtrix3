@@ -54,7 +54,11 @@ void usage ()
     "it may not fully remove all ringing artifacts, "
     "and you may observe residuals of the original artifact in the partial Fourier direction. "
     "Nonetheless, application of the method is still considered safe and worthwhile. "
-    "Users are however encouraged to acquired full-Fourier data where possible.";
+    "Users are however encouraged to acquired full-Fourier data where possible."
+
+    + "This version of the command does not support complex-valued input images; "
+    "if the input image is complex-valued, the command will terminate with an error. "
+    "The magnitude image should be provided instead.";
 
 
   ARGUMENTS
@@ -316,9 +320,10 @@ void run ()
   if (minW >= maxW)
     throw Exception ("minW must be smaller than maxW");
 
-  Header header_in(Header::open(argument[0]));
+  Header header_in (Header::open (argument[0]));
   if (header_in.datatype().is_complex())
-    throw Exception("3.0.x version of mrdegibbs command is not compatible with complex-typed input image");
+    throw Exception ("This version of mrdegibbs does not support complex-valued input images; "
+                     "consider instead providing the magnitude image (e.g. \"mrcalc input.mif -abs magnitude.mif\")");
 
   vector<size_t> slice_axes = { 0, 1 };
   auto opt = get_options ("axes");
@@ -377,9 +382,9 @@ void run ()
   }
 
   auto in = header_in.get_image<value_type>();
-  Header header_out(header_in);
-  header_out.datatype() = DataType::from_command_line(DataType::Float32);
-  auto out = Image<value_type>::create(argument[1], header_out);
+  Header header_out (header_in);
+  header_out.datatype() = DataType::from_command_line (DataType::Float32);
+  auto out = Image<value_type>::create (argument[1], header_out);
   ThreadedLoop ("performing Gibbs ringing removal", in, outer_axes, slice_axes)
     .run_outer (ComputeSlice (outer_axes, slice_axes, nshifts, minW, maxW, in, out));
 }

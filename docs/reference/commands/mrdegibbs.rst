@@ -29,6 +29,8 @@ For best results, any form of filtering performed by the scanner should be disab
 
 Note that this method is designed to work on images acquired with full k-space coverage. If this method is executed on data acquired with partial Fourier (eg. "half-scan") acceleration, it may not fully remove all ringing artifacts, and you may observe residuals of the original artifact in the partial Fourier direction. Nonetheless, application of the method is still considered safe and worthwhile. Users are however encouraged to acquired full-Fourier data where possible.
 
+This version of the command does not support complex-valued input images; if the input image is complex-valued, the command will terminate with an error. The magnitude image should be provided instead.
+
 Options
 -------
 
