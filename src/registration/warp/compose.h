@@ -56,7 +56,7 @@ namespace MR
             }
 
           private:
-            // One shared mutex per translation unit that instantiates this function
+            // Function-local static: a single mutex shared by all instances of this class.
             // When we upgrade to C++17, we should just use `inline static max_norm_mutex`.
             static std::mutex& mutex() {
               static std::mutex max_norm_mutex;
