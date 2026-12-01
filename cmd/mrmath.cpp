@@ -27,7 +27,6 @@
 #include "math/math.h"
 #include "math/median.h"
 #include "metadata/phase_encoding.h"
-#include <array>
 
 #include <limits>
 
@@ -432,7 +431,7 @@ void run ()
     bool issue_voxelgrid_warning = false;
     for (size_t i = 1; i < num_inputs; ++i) {
       headers_in[i] = Header::open(argument[i]);
-      if (headers_in[i].ndim() < header_out.ndim())
+      if (headers_in[i].ndim() < ndim_out)
         throw Exception ("Image " + headers_in[i].name() + " has fewer axes" + //
                          " than first input image " + headers_in[0].name());   //
       if (header_out.ndim() >= 3 &&                                       //
