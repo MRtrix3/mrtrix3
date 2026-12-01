@@ -541,8 +541,13 @@ namespace MR
     typename enable_if_image_type<ImageType,void>::type display (ImageType& x) {
       std::string filename = save (x, File::name_tempfile ("mif"));
       CONSOLE ("displaying image \"" + filename + "\"");
-      if (system (("bash -c \"mrview " + filename + "\"").c_str()))
+      if (system (("bash -c \"mrview " + filename + "\"").c_str())) {
         WARN (std::string("error invoking viewer: ") + strerror(errno));
+        // the viewer deletes the temporary image once read; remove it if that did not happen
+        try {
+           File::remove (filename);
+        } catch (Exception &) {}
+      }
     }
 
 
