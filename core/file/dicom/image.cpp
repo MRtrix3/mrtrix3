@@ -15,6 +15,7 @@
  */
 
 #include "exception.h"
+#include "file/config.h"
 #include "file/path.h"
 #include "file/dicom/image.h"
 #include "file/dicom/series.h"
@@ -575,45 +576,78 @@ namespace MR {
 
 
 
+      namespace {
+        // Default tolerance on slice positioning, as a fraction of the slice separation.
+        // Slice positions in DICOM are commonly the product of single-precision
+        // transform computations on the scanner, of unknown nature, which leave
+        // them with errors of the order of 0.03% of a typical slice separation;
+        // this tolerance lies well above that floor, yet any displacement below it
+        // is negligible compared to the accuracy of interpolation or registration,
+        // so would not warrant user intervention.
+        constexpr default_type slice_position_tolerance_default = 0.01;
+
+        //CONF option: DICOMSlicePositionTolerance
+        //CONF default: 0.01
+        //CONF The tolerance applied when importing DICOM data to detect slices
+        //CONF that are imperfectly positioned, expressed as a fraction of the
+        //CONF slice separation. A warning is issued if any slice lies further
+        //CONF than this from its position on the regular voxel grid of the
+        //CONF imported image, or if the slice thickness differs from the slice
+        //CONF separation by more than this. Set to inf to disable these
+        //CONF warnings.
+        default_type slice_position_tolerance ()
+        {
+          static const default_type value = [] () -> default_type {
+            const default_type result = File::Config::get_float ("DICOMSlicePositionTolerance", slice_position_tolerance_default);
+            if (std::isnan (result) || result < 0.0) {
+              WARN ("invalid value " + str(result) + " for configuration file entry \"DICOMSlicePositionTolerance\" "
+                    "(must be non-negative); using default of " + str(slice_position_tolerance_default));
+              return slice_position_tolerance_default;
+            }
+            return result;
+          } ();
+          return value;
+        }
+      }
+
       default_type Frame::get_slice_separation (const vector<Frame*>& frames, size_t nslices)
       {
-        default_type max_gap = 0.0;
-        default_type min_separation = std::numeric_limits<default_type>::infinity();
-        default_type max_separation = 0.0;
-        default_type sum_separation = 0.0;
-
         if (nslices < 2)
           return std::isfinite (frames[0]->slice_spacing) ?
             frames[0]->slice_spacing : frames[0]->slice_thickness;
 
-        for (size_t n = 0; n < nslices-1; ++n) {
-          const default_type separation = frames[n+1]->distance - frames[n]->distance;
-          const default_type gap = abs (separation - frames[n]->slice_thickness);
-          max_gap = std::max (gap, max_gap);
-          min_separation = std::min (min_separation, separation);
-          max_separation = std::max (max_separation, separation);
-          sum_separation += separation;
+        // The image is placed on a regular grid, with origin at the first slice
+        // and spacing equal to the mean slice separation; what matters is how far
+        // each slice lies from its position on that grid, rather than the variation
+        // between successive separations (which double-counts positional error,
+        // and conversely overlooks small but systematic changes in separation)
+        const default_type mean_separation = (frames[nslices-1]->distance - frames[0]->distance) / default_type(nslices-1);
+        default_type min_separation = std::numeric_limits<default_type>::infinity();
+        default_type max_separation = 0.0;
+        default_type max_gap = 0.0;
+        default_type max_deviation = 0.0;
+        for (size_t n = 0; n < nslices; ++n) {
+          if (n) {
+            const default_type separation = frames[n]->distance - frames[n-1]->distance;
+            min_separation = std::min (min_separation, separation);
+            max_separation = std::max (max_separation, separation);
+          }
+          max_gap = std::max (max_gap, abs (mean_separation - frames[n]->slice_thickness));
+          max_deviation = std::max (max_deviation, abs (frames[n]->distance - (frames[0]->distance + default_type(n) * mean_separation)));
         }
 
-        const default_type mean_separation = sum_separation / static_cast<default_type>(nslices - 1);
-        const default_type gap_threshold = std::sqrt(Eigen::NumTraits<float>::dummy_precision()) * mean_separation;
-        DEBUG("Threshold for evaluating slice gap:");
-        DEBUG("Mean separation = " + str(mean_separation) + ";" +
-              " maximal gap = " + str(max_gap) + ";" +
-              " auto-threshold = " + str(gap_threshold));
-        if (max_gap > gap_threshold) {
-          WARN ("slice gap detected (maximum gap: " + str(max_gap, 3) + "mm)");
-        }
-        const default_type separation_range_threshold = 2.0 * gap_threshold;
-        DEBUG("Threshold for evaluating variance in slice separation:");
-        DEBUG("Mean separation = " + str(mean_separation) + ";" +
-              " minimum separation = " + str(min_separation) + ";" +
-              " maximum separation = " + str(max_separation) + ";" +
-              " range = " + str(max_separation - min_separation) + ";" +
-              " auto-threshold = " + str(separation_range_threshold));
-        if (max_separation - min_separation > separation_range_threshold) {
-          WARN ("slice separation is not constant (from " + str(min_separation, 8) + " to " + str(max_separation, 8) + "mm)");
-        }
+        const default_type tolerance = slice_position_tolerance() * mean_separation;
+        DEBUG ("slice separation: mean " + str(mean_separation) + "mm, "
+               "range [" + str(min_separation) + ", " + str(max_separation) + "]mm; "
+               "maximum gap " + str(max_gap) + "mm; "
+               "maximum deviation from regular grid " + str(max_deviation) + "mm; "
+               "tolerance " + str(tolerance) + "mm");
+        if (max_gap > tolerance)
+          WARN ("slice gap detected (slice thickness differs from mean slice separation of " +
+                str(mean_separation, 6) + "mm by up to " + str(max_gap, 3) + "mm)");
+        if (max_deviation > tolerance)
+          WARN ("slice separation is not constant (from " + str(min_separation, 8) + " to " + str(max_separation, 8) + "mm); "
+                "image data will be displaced along the slice axis by up to " + str(max_deviation, 3) + "mm");
 
         return mean_separation;
       }
