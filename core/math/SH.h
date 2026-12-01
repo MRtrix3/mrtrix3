@@ -433,6 +433,7 @@ namespace MR
           }
 
           void set (PrecomputedFraction<ValueType>& f, const ValueType elevation) const {
+            assert (std::isfinite (elevation));
             f.f2 = elevation / inc;
             int i = int (f.f2);
             if (i < 0) {
