@@ -20,7 +20,7 @@
 # note: deal with these warnings properly when we drop support for Python 2:
 # pylint: disable=unspecified-encoding,consider-using-f-string
 
-import enum, json, math, os, re, shutil, sys
+import json, math, os, re, shutil, sys
 
 DEFAULT_RIGID_SCALES  = [0.3,0.4,0.6,0.8,1.0,1.0]
 DEFAULT_RIGID_LMAX    = [2,2,2,4,4,4]
@@ -35,10 +35,7 @@ REGISTRATION_MODES = ['rigid', 'affine', 'nonlinear', 'rigid_affine', 'rigid_non
 
 AGGREGATION_MODES = ["mean", "median"]
 
-class RobustLinearEstimator(enum.Enum):
-  L1 = 'l1'
-  L2 = 'l2'
-  LP = 'lp'
+ROBUST_LINEAR_ESTIMATORS = ['l1', 'l2', 'lp']
 
 IMAGEEXT = 'mif nii mih mgh mgz img hdr'.split()
 
@@ -59,7 +56,7 @@ def usage(cmdline): #pylint: disable=unused-variable
   linoptions = cmdline.add_argument_group('Options for the linear registration')
   linoptions.add_argument('-linear_no_pause', action='store_true', help='Do not pause the script if a linear registration seems implausible')
   linoptions.add_argument('-linear_estimator',
-                          choices=[e.value for e in RobustLinearEstimator],
+                          choices=ROBUST_LINEAR_ESTIMATORS,
                           help='Specify "robust" estimator for intensity difference metric. '
                                'Valid choices are: '
                                'l1 (least absolute: |x|), '
@@ -671,7 +668,7 @@ def execute(): #pylint: disable=unused-variable
   if initial_alignment not in ["mass", "robust_mass", "geometric", "none"]:
     raise MRtrixError('initial_alignment must be one of ' + " ".join(["mass", "robust_mass", "geometric", "none"]) + " provided: " + str(initial_alignment))
 
-  robust_linear_estimator = RobustLinearEstimator(app.ARGS.linear_estimator) if app.ARGS.linear_estimator else None
+  robust_linear_estimator = app.ARGS.linear_estimator
   if robust_linear_estimator is not None and not dolinear:
     raise MRtrixError('-linear_estimator specified when no linear registration is requested')
 
@@ -1182,7 +1179,7 @@ def execute(): #pylint: disable=unused-variable
           if do_fod_registration:
             lmax_option = ' -rigid_lmax ' + str(lmax)
           if robust_linear_estimator is not None:
-            metric_option = ' -rigid_metric.diff.estimator ' + robust_linear_estimator.value
+            metric_option = ' -rigid_metric.diff.estimator ' + robust_linear_estimator
           if write_log:
             mrregister_log_option = ' -info -rigid_log ' + os.path.join('log', inp.uid + "_" + str(level) + '.log')
         else:
@@ -1196,7 +1193,7 @@ def execute(): #pylint: disable=unused-variable
           if do_fod_registration:
             lmax_option = ' -affine_lmax ' + str(lmax)
           if robust_linear_estimator is not None:
-            metric_option = ' -affine_metric.diff.estimator ' + robust_linear_estimator.value
+            metric_option = ' -affine_metric.diff.estimator ' + robust_linear_estimator
           if write_log:
             mrregister_log_option = ' -info -affine_log ' + os.path.join('log', inp.uid + "_" + str(level) + '.log')
 
