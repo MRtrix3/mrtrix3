@@ -186,9 +186,20 @@ namespace MR
 
 
   //! convenience function for SFINAE on images of type Image<ValueType>
+  /*! true irrespective of const qualification; false for any other type */
   template<class ImageType>
     struct is_pure_image { NOMEMALIGN
-      static bool const value = std::is_same<ImageType, ::MR::Image<typename ImageType::value_type>>::value;
+      static bool const value = false;
+    };
+
+  template<typename ValueType>
+    struct is_pure_image<Image<ValueType>> { NOMEMALIGN
+      static bool const value = true;
+    };
+
+  template<typename ValueType>
+    struct is_pure_image<const Image<ValueType>> { NOMEMALIGN
+      static bool const value = true;
     };
 
   //! convenience function for SFINAE on images NOT of type Image<ValueType>
