@@ -505,8 +505,10 @@ namespace MR
 
 
 
+  // takes its own copy of the image (or adapter), which can be traversed
+  // even if the caller's is const, and leaves the caller's position untouched
   template <class ImageType>
-    std::string __save_generic (ImageType& x, const std::string& filename, bool use_multi_threading) {
+    std::string __save_generic (ImageType x, const std::string& filename, bool use_multi_threading) {
       auto out = Image<typename ImageType::value_type>::create (filename, x);
       if (use_multi_threading)
         threaded_copy (x, out);
