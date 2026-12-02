@@ -10,3 +10,5 @@ meshconvert meshconvert/in_ascii.vtk tmp.vtk -transform real2voxel meshconvert/i
 meshconvert meshconvert/voxel.vtk tmp.vtk -transform voxel2real meshconvert/image.mif.gz -force && testing_diff_mesh tmp.vtk meshconvert/in_ascii.vtk 0.001
 meshconvert meshconvert/in_le.vtk tmp.vtk -force && testing_diff_mesh tmp.vtk meshconvert/in_ascii.vtk 0.001
 meshconvert meshconvert/in_be.vtk tmp.vtk -force && testing_diff_mesh tmp.vtk meshconvert/in_ascii.vtk 0.001
+meshconvert meshconvert/in_ascii.vtk tmp.vtk -force && sed -n 2p tmp.vtk | grep -q -E '^.{1,255}$'
+meshconvert meshconvert/in_ascii.vtk tmp.vtk -binary -force && sed -n 2p tmp.vtk | grep -q -E '^.{1,255}$'
