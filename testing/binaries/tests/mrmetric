@@ -1,3 +1,5 @@
 mrconvert moving.mif.gz -strides -1,2,-3 tmp.nii -force && mrmetric moving.mif.gz tmp.nii 2>tmp.txt | grep -x 0 && ! grep "voxel grid" tmp.txt
 printf "1 0 0 0.5\n0 1 0 0\n0 0 1 0\n0 0 0 1\n" > tmp.txt && mrtransform moving.mif.gz -linear tmp.txt tmp.mif -force && mrmetric moving.mif.gz tmp.mif 2>&1 >/dev/null | grep "voxel grid"
 mrtransform dwi.mif -linear rotatez.txt tmp.mif -force && mrmetric dwi.mif tmp.mif 2>&1 >/dev/null | grep "voxel grid"
+mrthreshold moving.mif.gz - | mrgrid - crop -axis 0 10,10 tmp.mif -force && mrmetric moving.mif.gz moving.mif.gz -mask1 tmp.mif 2>&1 | grep "does not have the same spatial dimensions"
+mrthreshold moving.mif.gz - | mrtransform - -linear rotatez.txt tmp.mif -force && mrmetric moving.mif.gz moving.mif.gz -mask2 tmp.mif 2>&1 >/dev/null | grep "voxel grid"

@@ -214,6 +214,19 @@ void usage ()
 using value_type = double;
 using MaskType = Image<bool>;
 
+// Masks are applied by voxel index when -space voxel is used
+void check_voxelwise_mask (const MaskType& mask, const Image<value_type>& image, const std::string& option)
+{
+  if (!dimensions_match (mask, image, 0, 3))
+    throw Exception ("Mask image provided via " + option + " does not have the same spatial dimensions "
+                     "as the input images, as required for voxel-wise comparison (-space voxel)");
+  if (!voxel_grids_match_in_scanner_space (mask, image)) {
+    WARN ("Mask image provided via " + option + " has same spatial dimensions as input images, "
+          "but its voxel grid resides in a different spatial location; "
+          "mask will nevertheless be applied voxel-wise");
+  }
+}
+
 void run ()
 {
   int space = 0;  // voxel
@@ -285,11 +298,15 @@ void run ()
     INFO ("per-voxel");
     check_dimensions (input1, input2);
     if (!voxel_grids_match_in_scanner_space (input1, input2)) {
-      WARN("Input images have same axis dimensions, but voxel grids reside in different spatial locations;"
-           " voxel-wise computation can proceed,"
-           " but suggest checking derivation of data "
-           " and verifying validity of voxel-wise image comparison");
+      WARN ("Input images have same axis dimensions, but voxel grids reside in different spatial locations; "
+            "voxel-wise computation can proceed, "
+            "but suggest checking derivation of data and verifying validity of voxel-wise image comparison "
+            "(-space image1, image2 or average instead compare the images in scanner space)");
     }
+    if (use_mask1)
+      check_voxelwise_mask (mask1, input1, "-mask1");
+    if (use_mask2)
+      check_voxelwise_mask (mask2, input2, "-mask2");
     if (!use_mask1 and !use_mask2)
       n_voxels = input1.size(0) * input1.size(1) * input1.size(2);
     evaluate_voxelwise_msq (input1, input2, mask1, mask2, dimensions, use_mask1, use_mask2, n_voxels, sos);
