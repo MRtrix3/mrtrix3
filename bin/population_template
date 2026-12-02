@@ -61,7 +61,7 @@ def usage(cmdline): #pylint: disable=unused-variable
                                'Valid choices are: '
                                'l1 (least absolute: |x|), '
                                'l2 (ordinary least squares), '
-                               'lp (least powers: |x|^1.2).'
+                               'lp (least powers: |x|^1.2). '
                                'Default is to omit this option, '
                                'resulting in no "robust" estimator but instead use of mean squared differences; '
                                'this is mathematically and behaviourally equivalent to l2 '

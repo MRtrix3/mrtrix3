@@ -14,6 +14,8 @@
  * For more details, see http://www.mrtrix.org/.
  */
 
+#include <memory>
+
 #include "command.h"
 #include "image.h"
 #include "image_helpers.h"
@@ -69,7 +71,7 @@ void usage ()
         "to index the 4 warps. The affine transforms estimated (to midway space) are also stored as comments in the image header. The 5D warp file can be used to reinitialise "
         "subsequent registrations, in addition to transforming images to midway space (e.g. for intra-subject alignment in a 2-time-point longitudinal analysis)."
 
-      + Registration::rigid_linear_description;
+      + Registration::linear_robust_estimator_description;
 
   REFERENCES
   + "* If FOD registration is being performed:\n"

@@ -31,7 +31,7 @@ namespace MR
     const char* linear_optimisation_algo_choices[] = { "bbgd", "gd", nullptr };
     const char* optim_algo_names[] = { "BBGD", "GD", nullptr };
 
-    const char* rigid_linear_description =
+    const char* linear_robust_estimator_description =
         "For rigid-body and affine registration, "
         "command-line options relating to \"robust\" estimators are available, with choices: "
         "\"l1\" (least absolute: |x|); "
@@ -40,7 +40,7 @@ namespace MR
         "There are however no specific \"robust\" features of these similarity metrics "
         "beyond the choice of exponent parameter yet implemented. "
         "This means that registration behaviour with selection of the \"l2\" metric "
-        "is currently mathematically and behaviourally identical to not specifying this option as all, "
+        "is currently mathematically and behaviourally identical to not specifying this option at all, "
         "as the default behaviour in the absence of any choice "
         "is a naive mean squared metric.";
 
