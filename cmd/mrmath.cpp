@@ -353,19 +353,6 @@ class ImageKernel : public ImageKernelBase { NOMEMALIGN
     Image<Operation> image;
 };
 
-// Determine whether an image is a fixel data file residing within a valid fixel directory
-bool is_fixel_data_file_in_directory (const Header& H)
-{
-  if (!Fixel::is_data_file (H))
-    return false;
-  try {
-    const Header index_header = Fixel::find_index_header (Fixel::get_fixel_directory (H.name()));
-    return Fixel::fixels_match (index_header, H);
-  } catch (Exception&) {
-    return false;
-  }
-}
-
 void run ()
 {
   const size_t num_inputs = argument.size() - 2;
@@ -443,14 +430,14 @@ void run ()
     //   and verify that dimensions of all input images adequately match
     // header transforms of fixel data files are not meaningful;
     //   only forgo the voxel grid check if all inputs are fixel data files within fixel directories
-    bool all_fixel_data = is_fixel_data_file_in_directory (headers_in[0]);
+    bool all_fixel_data = Fixel::is_fixel_data_file_in_directory (headers_in[0]);
     bool issue_voxelgrid_warning = false;
     for (size_t i = 1; i < num_inputs; ++i) {
       headers_in[i] = Header::open(argument[i]);
       if (headers_in[i].ndim() < ndim_out)
         throw Exception ("Image " + headers_in[i].name() + " has fewer axes" + //
                          " than first input image " + headers_in[0].name());   //
-      all_fixel_data = all_fixel_data && is_fixel_data_file_in_directory (headers_in[i]);
+      all_fixel_data = all_fixel_data && Fixel::is_fixel_data_file_in_directory (headers_in[i]);
       if (header_out.ndim() >= 3 && headers_in[i].ndim() >= 3 &&
           !voxel_grids_match_in_scanner_space (headers_in[i], header_out))
         issue_voxelgrid_warning = true;
