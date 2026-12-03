@@ -1,0 +1,2 @@
+mraverageheader dwi_mean.mif mask.mif tmp1.mif -fill -force && mrinfo tmp1.mif -datatype | grep -q "^Bit"
+mraverageheader dwi_mean.mif mask.mif tmp1.mif -fill -force && mraverageheader dwi_mean.mif mask.mif tmp2.mif -fill -datatype float32 -force && mrinfo tmp2.mif -datatype | grep -q "^Float32" && testing_diff_image tmp1.mif tmp2.mif

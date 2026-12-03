@@ -91,7 +91,7 @@ void run ()
     Registration::Warp::check_warp (deformation);
 
     Header header (deformation);
-    header.datatype() = DataType::from_command_line (DataType::Float32);
+    header.datatype() = DataType::Float32;
     Image<default_type> displacement = Image<default_type>::create (argument[2], header).with_direct_io();
     Registration::Warp::deformation2displacement (deformation, displacement);
 
@@ -108,7 +108,7 @@ void run ()
       WARN ("-from option ignored with displacement2deformation conversion type");
 
     Header header (displacement);
-    header.datatype() = DataType::from_command_line (DataType::Float32);
+    header.datatype() = DataType::Float32;
     Image<default_type> deformation = Image<default_type>::create (argument[2], header).with_direct_io();
     Registration::Warp::displacement2deformation (displacement, deformation);
 
@@ -136,7 +136,7 @@ void run ()
       Registration::Warp::deformation2displacement (warp_output, warp_output);
 
     Header header (warp_output);
-    header.datatype() = DataType::from_command_line (DataType::Float32);
+    header.datatype() = DataType::Float32;
     Image<default_type> output = Image<default_type>::create (argument[2], header);
     threaded_copy_with_progress_message ("converting warp", warp_output, output);
 
