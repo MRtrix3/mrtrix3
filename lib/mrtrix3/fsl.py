@@ -13,7 +13,6 @@
 #
 # For more details, see http://www.mrtrix.org/.
 
-import multiprocessing
 import os
 import subprocess
 try:
@@ -152,12 +151,11 @@ def eddy_binary(cuda): #pylint: disable=unused-variable
 # The option is only generated if both of the following hold:
 #   - The user has not already provided "--nthr" within the options manually specified for the relevant
 #     FSL command, in which case that explicit request takes precedence and an empty string is returned;
-#   - The installed version of the relevant FSL command advertises the "--nthr" option (see supports_nthr()).
-# The value provided to the option is derived from run.shared.get_num_threads():
-#   - If None, no explicit multi-threading instruction has been provided to the script; the default MRtrix3
-#     behaviour of utilising all threads available on the system is therefore requested;
-#   - If zero or one, multi-threading is disabled by requesting a single thread;
-#   - Otherwise, the explicitly requested number of threads is provided.
+#   - The installed version of the relevant FSL command advertises the "--nthr" option in its help page.
+# The value provided to the option is that from run.shared.get_external_num_threads(),
+#   i.e. the number of threads that MRtrix3 commands would use (-nthreads, MRTRIX_NTHREADS,
+#   config file entry NumberOfThreads, or all hardware threads, in that order of precedence),
+#   with a request for zero threads (multi-threading disabled) yielding a single thread.
 # @param exe: Name of the FSL executable that is to be invoked
 # @param manual_options: Options manually specified by the user for the relevant FSL command,
 #   as the raw string provided at the command-line (or None if not provided)
@@ -180,17 +178,9 @@ def nthr_option(exe, manual_options=None): #pylint: disable=unused-variable
   if not any(line.lstrip().startswith('--nthr') for line in help_text.splitlines()):
     app.debug('FSL command \"' + exe + '\" does not provide \"--nthr\" option')
     return ''
-  # Default MRtrix3 behaviour is to utilise all threads available on the system if no explicit user instruction
-  if run.shared.get_num_threads() is None:
-    num_threads = multiprocessing.cpu_count()
-    app.debug('FSL command \"' + exe + '\":'
-              ' requesting max hardware ' + str(num_threads) + ' thread(s) via \"--nthr\" option')
-  else:
-    # A request for either zero or one thread(s) disables multi-threading
-    num_threads = max(1, run.shared.get_num_threads())
-    app.debug('FSL command \"' + exe + '\":'
-              ' requesting ' + str(num_threads) + ' thread(s) via \"--nthr\" option'
-              ' as per user request')
+  num_threads = run.shared.get_external_num_threads()
+  app.debug('FSL command \"' + exe + '\":'
+            ' requesting ' + str(num_threads) + ' thread(s) via \"--nthr\" option')
   return ' --nthr=' + str(num_threads)
 
 
