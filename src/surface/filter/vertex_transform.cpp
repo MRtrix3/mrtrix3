@@ -35,18 +35,20 @@ namespace MR
       namespace
       {
 
-        //! Scanner-space position of FreeSurfer's "c_ras" for an image
-        /*! FreeSurfer surface vertices are stored in "surface RAS" (tkregister) space:
-         *  the coordinate system of the conformed volume from which the surfaces were
-         *  generated, translated such that its origin lies at voxel index
-         *  (width/2, height/2, depth/2) of that volume. The scanner-space position of that
-         *  index is FreeSurfer's c_ras, and is therefore the translation that maps surface
-         *  vertices back into scanner space.
+        //! Transformation from FreeSurfer "surface RAS" space to scanner space for an image
+        /*! FreeSurfer surface vertices are stored in "surface RAS" (tkregister) space,
+         *  defined by the "vox2ras-tkr" matrix (Torig) of the conformed volume from which the
+         *  surfaces were generated. That matrix depends only on the image dimensions and voxel
+         *  sizes: its axes are those of an LIA volume with no obliquity, and its origin lies
+         *  at voxel index (width/2, height/2, depth/2). FreeSurfer's mapping from surface RAS
+         *  to scanner space is Norig * inv(Torig), where Norig is the volume's voxel-to-scanner
+         *  transform. For a conformed volume, Norig differs from Torig only in its translation
+         *  (FreeSurfer's c_ras), but any obliquity of the reference image is also accounted for.
          *
-         *  Note the use of size/2 rather than (size-1)/2: c_ras is displaced by half a voxel
-         *  from the centre of the bounding box of voxel centres, in the direction in which
-         *  FreeSurfer's own voxel indices increase along each axis. That displacement, and
-         *  hence c_ras itself, consequently depends on the sense of FreeSurfer's voxel axes,
+         *  Note the use of size/2 rather than (size-1)/2: the origin of surface RAS space is
+         *  displaced by half a voxel from the centre of the bounding box of voxel centres, in
+         *  the direction in which FreeSurfer's own voxel indices increase along each axis.
+         *  That displacement consequently depends on the sense of FreeSurfer's voxel axes,
          *  and cannot be evaluated using the axis directions of an arbitrarily reoriented
          *  copy of the image. Those directions are however fixed by the FreeSurfer conformed
          *  volume convention, under which voxel indices increase toward Left, Inferior and
@@ -54,22 +56,27 @@ namespace MR
          *  alone, which is invariant to the axis order and data strides with which the image
          *  happens to be stored on the filesystem or loaded into memory.
          */
-        Eigen::Vector3d freesurfer_cras (const Header& H)
+        transform_type freesurfer_tkr2scanner (const Header& H)
         {
           const MR::Transform transform (H);
-          Eigen::Vector3d halfsize;
-          for (size_t axis = 0; axis != 3; ++axis)
-            halfsize[axis] = 0.5 * (H.size (axis) - 1);
           const Axes::Shuffle shuffle = Axes::get_shuffle_to_make_RAS (H.transform());
           // Sense of each FreeSurfer voxel axis relative to the corresponding scanner axis
           const std::array<default_type, 3> freesurfer_polarity { { -1.0, 1.0, -1.0 } };
-          Eigen::Vector3d halfstep (Eigen::Vector3d::Zero());
+          // inv(Torig), expressed with respect to the voxel axes of the image as loaded:
+          //   FreeSurfer voxel index f = tkr / (polarity * spacing) + size/2;
+          //   image voxel index is f where the two axes share the same sense, (size-1) - f otherwise
+          transform_type tkr2voxel;
+          tkr2voxel.matrix().setZero();
           for (size_t scanner_axis = 0; scanner_axis != 3; ++scanner_axis) {
             const size_t image_axis = shuffle.permutations[scanner_axis];
-            const default_type polarity = freesurfer_polarity[scanner_axis] * (shuffle.flips[image_axis] ? -1.0 : 1.0);
-            halfstep += 0.5 * polarity * transform.voxel2scanner.matrix().col (image_axis);
+            const default_type polarity = freesurfer_polarity[scanner_axis];
+            const default_type size = H.size (image_axis);
+            const bool same_sense = (polarity < 0.0) == shuffle.flips[image_axis];
+            const default_type scale = 1.0 / (polarity * H.spacing (image_axis));
+            tkr2voxel (image_axis, scanner_axis) = same_sense ? scale : -scale;
+            tkr2voxel (image_axis, 3) = same_sense ? 0.5 * size : 0.5 * size - 1.0;
           }
-          return (transform.voxel2scanner * halfsize) + halfstep;
+          return transform.voxel2scanner * tkr2voxel;
         }
 
       }
@@ -138,9 +145,9 @@ namespace MR
             break;
 
           case transform_t::FS2REAL:
-            const Eigen::Vector3d cras = freesurfer_cras (header);
+            const transform_type tkr2scanner = freesurfer_tkr2scanner (header);
             for (size_t i = 0; i != V; ++i)
-              vertices.push_back (in.vert(i) + cras);
+              vertices.push_back (tkr2scanner * in.vert(i));
             break;
 
         }
