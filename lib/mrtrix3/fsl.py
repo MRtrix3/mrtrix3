@@ -169,17 +169,15 @@ def nthr_option(exe, manual_options=None): #pylint: disable=unused-variable
     app.debug('\"--nthr\" manually specified by user for FSL command \"' + exe + '\";'
               ' automated multi-threading control disabled')
     return ''
+  # Popen is not a context manager in Python 2.7; communicate() waits for termination and closes the pipes
   try:
-    with subprocess.Popen([exe, '--help'],
-                          stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as proc:
-      (stdout, stderr) = proc.communicate()
+    proc = subprocess.Popen([exe, '--help'], stdout=subprocess.PIPE, stderr=subprocess.PIPE) #pylint: disable=consider-using-with
+    (stdout, stderr) = proc.communicate()
   except OSError:
     app.debug('Unable to execute FSL command \"' + exe + '\" to query support for \"--nthr\" option')
     return ''
-  if not any(line.lstrip().startswith('--nthr') \
-             for line in \
-             (stdout.decode('utf-8', errors='replace') + stderr.decode('utf-8', errors='replace')).splitlines()):
+  help_text = stdout.decode('utf-8', errors='replace') + stderr.decode('utf-8', errors='replace')
+  if not any(line.lstrip().startswith('--nthr') for line in help_text.splitlines()):
     app.debug('FSL command \"' + exe + '\" does not provide \"--nthr\" option')
     return ''
   # Default MRtrix3 behaviour is to utilise all threads available on the system if no explicit user instruction
