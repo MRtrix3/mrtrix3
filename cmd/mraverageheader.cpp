@@ -48,7 +48,8 @@ void usage ()
         "Valid options are 'mean': unbiased but loss of resolution for individual images possible, "
         "and 'max': smallest voxel size of any input image defines the resolution. Default: mean")
   +   Argument ("type").type_choice (resolution_choices)
-  + Option ("fill", " set the intensity in the first volume of the average space to 1");
+  + Option ("fill", " set the intensity in the first volume of the average space to 1")
+  + DataType::options();
 }
 
 
@@ -86,7 +87,7 @@ void run ()
 
     vector<Eigen::Transform<default_type, 3, Eigen::Projective>> transform_header_with;
     auto H = compute_minimum_average_header (headers_in, transform_header_with, resolution, padding);
-    H.datatype() = DataType::Bit;
+    H.datatype() = DataType::from_command_line (DataType::Bit);
     if (fill) {
       H.ndim() = dim;
       if (dim == 4)

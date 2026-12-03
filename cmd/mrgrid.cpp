@@ -244,7 +244,7 @@ void run () {
     if (get_options ("crop_unbound").size() && !do_crop)
       throw Exception("-crop_unbound only applies only to the crop operation");
 
-    const size_t all_axes = get_options ("all_axes").size() ? input_header.ndim() : 3;
+    const size_t num_axes = get_options ("all_axes").size() ? input_header.ndim() : 3;
 
     vector<vector<ssize_t>> bounds (input_header.ndim(), vector<ssize_t> (2));
     for (size_t axis = 0; axis < input_header.ndim(); axis++) {
@@ -311,7 +311,7 @@ void run () {
 
       Header template_header = Header::open(opt[0][0]);
 
-      for (size_t axis = 0; axis != all_axes; ++axis) {
+      for (size_t axis = 0; axis != num_axes; ++axis) {
         if (axis >= template_header.ndim()) {
           if (do_crop)
             bounds[axis][1] = 0;
@@ -329,7 +329,7 @@ void run () {
       ++crop_pad_option_count;
       ssize_t val = opt[0][0];
       INFO ("uniformly " + str(do_crop ? "cropping" : "padding") + " by " + str(val) + " voxels");
-      for (size_t axis = 0; axis < all_axes; axis++) {
+      for (size_t axis = 0; axis < num_axes; axis++) {
         bounds[axis][0] += do_crop ? val : -val;
         bounds[axis][1] += do_crop ? -val : val;
       }
@@ -340,7 +340,7 @@ void run () {
       std::set<size_t> ignore;
       for (size_t i = 0; i != opt.size(); ++i)
         ignore.insert(opt[i][0]);
-      for (size_t axis = 0; axis != 3; ++axis) {
+      for (size_t axis = 0; axis != num_axes; ++axis) {
         if (bounds[axis][0] < 0 || bounds[axis][1] > input_header.size(axis) - 1) {
           if (ignore.find(axis) == ignore.end())
             INFO ("operation: crop without -crop_unbound: restricting padding on axis " + str(axis) + " to valid FOV " +
@@ -382,7 +382,7 @@ void run () {
       }
     }
 
-    for (size_t axis = 0; axis != 3; ++axis) {
+    for (size_t axis = 0; axis != input_header.ndim(); ++axis) {
       if (bounds[axis][1] < bounds[axis][0])
         throw Exception ("axis " + str(axis) + " is empty: (" + str(bounds[axis][0]) + ":" + str(bounds[axis][1]) + ")");
     }
@@ -398,7 +398,7 @@ void run () {
     }
 
     size_t changed_axes = 0;
-    for (size_t axis = 0; axis < all_axes; axis++) {
+    for (size_t axis = 0; axis < num_axes; axis++) {
       if (bounds[axis][0] != 0 || input_header.size (axis) != size[axis]) {
         changed_axes++;
         CONSOLE("changing axis " + str(axis) + " extent from 0:" + str(input_header.size (axis) - 1) +

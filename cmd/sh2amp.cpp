@@ -53,8 +53,7 @@ void usage ()
       "- an image file whose header contains a valid DW encoding scheme"
     + "If a full DW encoding is provided, the number of shells needs to match "
       "those found in the input image of coefficients (i.e. its size along the 5th "
-      "dimension). If needed, the -shell option can be used to pick out the "
-      "specific shell(s) of interest."
+      "dimension)."
     + "If the input image contains multiple shells (its size along the 5th "
       "dimension is greater than one), the program will expect the direction "
       "set to contain multiple shells, which can only be provided as a full DW "
@@ -75,7 +74,6 @@ void usage ()
   OPTIONS
     + Option ("nonnegative",
               "cap all negative amplitudes to zero")
-    + DWI::ShellsOption
     + DWI::GradImportOptions()
     + Stride::Options
     + DataType::options();

@@ -1,0 +1,3 @@
+warpinit dwi.mif tmpdef.mif -force && warpconvert tmpdef.mif deformation2displacement tmpdisp.mif -force && mrinfo tmpdisp.mif -datatype | grep -q "^Float32" && testing_diff_image tmpdisp.mif $(mrcalc tmpdef.mif 0 -mult -) -abs 1e-4
+warpinit dwi.mif tmpdef.mif -force && warpconvert tmpdef.mif deformation2displacement tmpdisp.mif -force && warpconvert tmpdisp.mif displacement2deformation tmp.mif -force && mrinfo tmp.mif -datatype | grep -q "^Float32" && testing_diff_image tmp.mif tmpdef.mif -abs 1e-4
+warpconvert mrregister/warp_full.mif.gz warpfull2deformation -midway_space tmp.mif -force && mrinfo tmp.mif -datatype | grep -q "^Float32"

@@ -261,7 +261,7 @@ void run ()
         throw Exception ("Values specified for lmax must be even");
       max_lmax = std::max (max_lmax, i);
     }
-    if ((*shells)[0].is_bzero() && lmax.front()) {
+    if (shells && (*shells)[0].is_bzero() && lmax.front()) {
       WARN ("Non-zero lmax requested for " +
             ((*shells)[0].get_mean() ?
             "first shell (mean b=" + str((*shells)[0].get_mean()) + "), which MRtrix3 has classified as b=0;" :
@@ -318,9 +318,11 @@ void run ()
     {
       auto transform = Math::ZSH::init_amp_transform<default_type> (dirs_azel[shell_index].col(1), lmax[shell_index]);
       if (!transform.allFinite()) {
-        Exception e ("Unable to construct A2SH transformation for shell b=" + str(int(std::round((*shells)[shell_index].get_mean()))) + ";");
-        e.push_back ("  lmax (" + str(lmax[shell_index]) + ") may be too large for this shell");
-        if (!shell_index && (*shells)[0].is_bzero())
+        Exception e (shells ?
+                     "Unable to construct A2SH transformation for shell b=" + str(int(std::round((*shells)[shell_index].get_mean()))) + ";" :
+                     std::string ("Unable to construct A2SH transformation;"));
+        e.push_back ("  lmax (" + str(lmax[shell_index]) + ") may be too large for " + (shells ? "this shell" : "these directions"));
+        if (shells && !shell_index && (*shells)[0].is_bzero())
           e.push_back ("  (this appears to be a b=0 shell, and therefore lmax should be set to 0 for this shell)");
         throw e;
       }
@@ -364,7 +366,7 @@ void run ()
 
     }
 
-    CONSOLE ("  b=" + str((*shells)[shell_index].get_mean(), 4) + ": [" + str(rf.transpose().cast<float>()) + "]");
+    CONSOLE ("  " + (shells ? "b=" + str((*shells)[shell_index].get_mean(), 4) + ": " : std::string()) + "[" + str(rf.transpose().cast<float>()) + "]");
 
     rf.conservativeResizeLike (Eigen::VectorXd::Zero (Math::ZSH::NforL (max_lmax)));
     responses.row(shell_index) = rf;
