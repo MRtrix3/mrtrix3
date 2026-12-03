@@ -148,6 +148,10 @@ namespace MR
             const transform_type tkr2scanner = freesurfer_tkr2scanner (header);
             for (size_t i = 0; i != V; ++i)
               vertices.push_back (tkr2scanner * in.vert(i));
+            if (in.have_normals()) {
+              for (size_t i = 0; i != V; ++i)
+                normals.push_back (tkr2scanner.rotation() * in.norm(i));
+            }
             break;
 
         }
