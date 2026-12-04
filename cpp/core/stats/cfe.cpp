@@ -65,6 +65,9 @@ void CFE::operator()(in_column_type stats, out_column_type enhanced_stats) const
     }
     for (size_t cluster_index = 0; cluster_index != extents.size(); ++cluster_index)
       enhanced_stats[fixel] += std::pow(extents[cluster_index], E) * h_pow_H[cluster_index];
+    // Scale by the integration step size, so that the discrete sum
+    //   approximates the continuous CFE integral (#3447)
+    enhanced_stats[fixel] *= dh;
     if (normalise)
       enhanced_stats[fixel] *= connections.norm_multiplier;
   }
