@@ -49,6 +49,9 @@ void Wrapper::operator()(in_column_type in, out_column_type out) const {
     for (Eigen::Index index = 0; index != in.size(); ++index)
       out[index] += (std::pow(temp(index, 0), E) * h_multiplier);
   }
+  // Scale by the integration step size, so that the discrete sum
+  //   approximates the continuous TFCE integral (#3447)
+  out *= dH;
 }
 
 } // namespace MR::Stats::TFCE
