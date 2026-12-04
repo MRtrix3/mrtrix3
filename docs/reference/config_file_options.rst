@@ -207,6 +207,18 @@ List of MRtrix3 configuration file options
 
      Whether or not nodes are forced to be visible when selected.
 
+.. option:: DICOMSlicePositionTolerance
+
+    *default: 0.01*
+
+     The tolerance applied when importing DICOM data to detect slices
+     that are imperfectly positioned, expressed as a fraction of the
+     slice separation. A warning is issued if any slice lies further
+     than this from its position on the regular voxel grid of the
+     imported image, or if the slice thickness differs from the slice
+     separation by more than this. Set to inf to disable these
+     warnings.
+
 .. option:: DiffuseIntensity
 
     *default: 0.5*

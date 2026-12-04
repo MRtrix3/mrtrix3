@@ -8,3 +8,4 @@ mrinfo dwi_mean.mif -transform > tmp.txt && mrtransform -replace tmp.txt dwi_mea
 mrtransform fod.mif -linear rotatez.txt -reorient_fod yes - | testing_diff_image - mrtransform/out7.mif.gz -voxel 0.001
 mrtransform fod.mif -linear rotatez.txt -reorient_fod yes -template fod.mif - | testing_diff_image - mrtransform/out8.mif.gz -voxel 0.001
 mrtransform fod.mif -warp rotatez_warp.mif -reorient_fod yes - | testing_diff_image - mrtransform/out9.mif.gz -voxel 0.001
+mrtransform dwi.mif -midway_space tmp.mif -force 2>&1 | grep -q "midway_space option given but no template image defined"
