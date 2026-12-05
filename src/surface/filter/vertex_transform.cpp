@@ -35,6 +35,9 @@ namespace MR
       namespace
       {
 
+        //! Sense of each FreeSurfer conformed (LIA) voxel axis, indexed by the scanner (RAS) axis to which it corresponds
+        const std::array<default_type, 3> FREESURFER_VOXEL_POLARITY { { -1.0, 1.0, -1.0 } };
+
         //! Transformation from FreeSurfer "surface RAS" space to scanner space for an image
         /*! FreeSurfer surface vertices are stored in "surface RAS" (tkregister) space,
          *  defined by the "vox2ras-tkr" matrix (Torig) of the conformed volume from which the
@@ -52,16 +55,21 @@ namespace MR
          *  and cannot be evaluated using the axis directions of an arbitrarily reoriented
          *  copy of the image. Those directions are however fixed by the FreeSurfer conformed
          *  volume convention, under which voxel indices increase toward Left, Inferior and
-         *  Anterior respectively; they are therefore derived here from the image geometry
-         *  alone, which is invariant to the axis order and data strides with which the image
-         *  happens to be stored on the filesystem or loaded into memory.
+         *  Anterior respectively (FREESURFER_VOXEL_POLARITY).
+         *
+         *  The correspondence between those fixed FreeSurfer voxel axes and the voxel axes of
+         *  the image as loaded is however not fixed: it depends on whether and how the image
+         *  was realigned on load (e.g. config file option RealignTransform), and on the axis
+         *  order of the image as stored. It is therefore determined from the image's voxel
+         *  grid in scanner space: for each scanner axis, the image axis closest to it and
+         *  whether that image axis points in the positive or negative direction. That
+         *  depends only on the scanner-space geometry; it does not depend on the stored
+         *  transform, axis order or data strides of the image.
          */
         transform_type freesurfer_tkr2scanner (const Header& H)
         {
           const MR::Transform transform (H);
           const Axes::Shuffle shuffle = Axes::get_shuffle_to_make_RAS (H.transform());
-          // Sense of each FreeSurfer voxel axis relative to the corresponding scanner axis
-          const std::array<default_type, 3> freesurfer_polarity { { -1.0, 1.0, -1.0 } };
           // inv(Torig), expressed with respect to the voxel axes of the image as loaded:
           //   FreeSurfer voxel index f = tkr / (polarity * spacing) + size/2;
           //   image voxel index is f where the two axes share the same sense, (size-1) - f otherwise
@@ -69,7 +77,7 @@ namespace MR
           tkr2voxel.matrix().setZero();
           for (size_t scanner_axis = 0; scanner_axis != 3; ++scanner_axis) {
             const size_t image_axis = shuffle.permutations[scanner_axis];
-            const default_type polarity = freesurfer_polarity[scanner_axis];
+            const default_type polarity = FREESURFER_VOXEL_POLARITY[scanner_axis];
             const default_type size = H.size (image_axis);
             const bool same_sense = (polarity < 0.0) == shuffle.flips[image_axis];
             const default_type scale = 1.0 / (polarity * H.spacing (image_axis));
