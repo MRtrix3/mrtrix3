@@ -271,13 +271,18 @@ namespace MR
 
           auto read_matrix = [] (Input& in)
           {
-            char buffer[MGH_MATRIX_STRLEN];
+            // +1 and zero-initialisation guarantee the buffer is NUL-terminated
+            //   even when the file supplies MGH_MATRIX_STRLEN non-NUL bytes, so
+            //   the sscanf below cannot read past it.
+            char buffer[MGH_MATRIX_STRLEN + 1] = {};
             in.read (buffer, MGH_MATRIX_STRLEN);
             // There's also a string before the 16 floating-point values, the FreeSurfer code
             //   discards it immediately
             char ch[100];
             Eigen::Matrix<default_type, 4, 4> M;
-            sscanf (buffer, "%s %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf",
+            // %99s bounds the token to ch[100]; an unbounded %s overflows the stack
+            //   for a crafted matrix string (the file content is untrusted).
+            sscanf (buffer, "%99s %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf",
                     ch,
                     &M(0,0), &M(0,1), &M(0,2), &M(0,3),
                     &M(1,0), &M(1,1), &M(1,2), &M(1,3),
