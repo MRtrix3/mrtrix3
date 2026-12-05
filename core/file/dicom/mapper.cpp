@@ -384,6 +384,14 @@ namespace MR {
           H.size(1) = std::floor (frame.dim[1] / mosaic_size);
           H.size(2) = image.images_in_mosaic;
 
+          // a crafted/corrupt NumberOfImagesInMosaic larger than the image
+          // matrix can fit yields a zero tile dimension, which later divides by
+          // zero in ImageIO::Mosaic::load (m_xdim / xdim); reject it here.
+          if (H.size(0) < 1 || H.size(1) < 1)
+            throw Exception ("NumberOfImagesInMosaic (" + str(image.images_in_mosaic)
+                + ") is too large for the " + str(frame.dim[0]) + "x" + str(frame.dim[1])
+                + " matrix of DICOM mosaic image \"" + H.name() + "\"");
+
           if (frame.acq_dim[0] > size_t(H.size(0)) || frame.acq_dim[1] > size_t(H.size(1))) {
             WARN ("acquisition matrix [ " + str (frame.acq_dim[0]) + " " + str (frame.acq_dim[1])
                 + " ] is smaller than expected [ " + str(H.size(0)) + " " + str(H.size(1)) + " ] in DICOM mosaic");
