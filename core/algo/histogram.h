@@ -19,9 +19,7 @@
 
 #include <cmath>
 
-#include "exception.h"
 #include "image_helpers.h"
-#include "mrtrix.h"
 #include "types.h"
 #include "adapter/replicate.h"
 #include "algo/loop.h"
@@ -117,22 +115,22 @@ namespace MR
             return true;
           }
 
-          // Values strictly outside [min, max] are not counted: the histogram is
-          //   normally calibrated from the same data it then bins, so this should
-          //   not occur in that usage, but this is core/ code and must stay robust
-          //   when calibration and binning are not guaranteed to agree.
-          // A value exactly equal to max is explicitly folded into the last bin:
-          //   floating-point division can round (val - min) / bin_width up to
-          //   exactly num_bins for val == max, even though bin_width was itself
-          //   derived as (max - min) / num_bins, which would otherwise exclude the
-          //   single maximum-valued input from every bin.
+          // Values outside [min, max] are not counted (see get_num_out_of_range());
+          //   these arise if calibration used other data, such as a template.
+          // Each bin is the half-open interval [min + i*bin_width, min + (i+1)*bin_width),
+          //   except for the last bin, which also includes max. Since
+          //   bin_width = (max - min) / num_bins, the computed index for max is
+          //   num_bins; finite precision can yield the same for values marginally
+          //   below max. Such indices are therefore clamped to the last bin.
+          // Values equal to max are assigned to the last bin explicitly,
+          //   as the bin width is zero if min == max.
           template <typename value_type>
           size_t bin (const value_type val) const {
             if (default_type(val) < info.get_min() || default_type(val) > info.get_max())
               return size();
             if (default_type(val) == info.get_max())
-              return size_t(list.size()) - 1;
-            return std::floor ((val - info.get_min()) / info.get_bin_width());
+              return size() - 1;
+            return std::min (size_t (std::floor ((val - info.get_min()) / info.get_bin_width())), size() - 1);
           }
 
           size_t get_num_out_of_range () const { return num_out_of_range; }
@@ -210,8 +208,6 @@ namespace MR
         Data result (calibrator);
         for (auto l = Loop(image) (image); l; ++l)
           result (typename ImageType::value_type (image.value()));
-        if (result.get_num_out_of_range())
-          WARN (str(result.get_num_out_of_range()) + " values fell outside the calibrated histogram range and were not counted");
         return result;
       }
 
@@ -228,8 +224,6 @@ namespace MR
           if (mask_replicate.value())
             result (typename ImageType::value_type (image.value()));
         }
-        if (result.get_num_out_of_range())
-          WARN (str(result.get_num_out_of_range()) + " values fell outside the calibrated histogram range and were not counted");
         return result;
       }
 

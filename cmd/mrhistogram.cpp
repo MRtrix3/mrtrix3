@@ -95,6 +95,20 @@ void run_volume (Functor& functor, Image<float>& data, Image<bool>& mask)
 
 
 
+// Values outside of the histogram range can only arise when using -template
+void report_out_of_range (const size_t count, const Algo::Histogram::Calibrator& calibration, const std::string& context)
+{
+  if (!count)
+    return;
+  const bool plural = count > 1;
+  WARN (str (count) + (plural ? " values" : " value") + context
+        + (plural ? " lie" : " lies") + " outside of histogram range ["
+        + str (calibration.get_min()) + ", " + str (calibration.get_max()) + "] and "
+        + (plural ? "were" : "was") + " not counted");
+}
+
+
+
 void run ()
 {
 
@@ -147,22 +161,40 @@ void run ()
     Algo::Histogram::Data histogram (calibrator);
     for (auto v = Volume_loop(data); v; ++v)
       run_volume (histogram, data, mask);
-    if (histogram.get_num_out_of_range())
-      WARN (str(histogram.get_num_out_of_range()) + " values fell outside the calibrated histogram range and were not counted");
+    report_out_of_range (histogram.get_num_out_of_range(), calibrator, header.ndim() > 3 ? " across all volumes" : "");
     for (size_t i = 0; i != nbins; ++i)
       output << histogram[i] << ",";
     output << "\n";
 
   } else {
 
+    size_t total_out_of_range = 0;
+    size_t volumes_out_of_range = 0;
+    ssize_t out_of_range_volume_index = -1;
     for (auto v = Volume_loop(data); v; ++v) {
       Algo::Histogram::Data histogram (calibrator);
       run_volume (histogram, data, mask);
-      if (histogram.get_num_out_of_range())
-        WARN (str(histogram.get_num_out_of_range()) + " values fell outside the calibrated histogram range and were not counted");
+      if (histogram.get_num_out_of_range() != 0) {
+        total_out_of_range += histogram.get_num_out_of_range();
+        ++volumes_out_of_range;
+        if (header.ndim() > 3)
+          out_of_range_volume_index = data.index(3);
+      }
       for (size_t i = 0; i != nbins; ++i)
         output << histogram[i] << ",";
       output << "\n";
+    }
+    if (header.ndim() > 3) {
+      if (volumes_out_of_range == 1) {
+        report_out_of_range (total_out_of_range, calibrator,
+                             " in volume index " + str (out_of_range_volume_index));
+      } else {
+        const size_t num_volumes = header.size(3);
+        report_out_of_range (total_out_of_range, calibrator,
+                             " in " + str (volumes_out_of_range) + " of " + str (num_volumes) + " volumes");
+      }
+    } else {
+      report_out_of_range (total_out_of_range, calibrator, "");
     }
 
   }

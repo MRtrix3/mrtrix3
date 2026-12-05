@@ -24,7 +24,7 @@ using namespace MR::Algo::Histogram;
 
 void usage ()
 {
-  AUTHOR = "MRtrix3 contributors";
+  AUTHOR = "Siddhardha Nanda (sn3199@columbia.edu)";
 
   SYNOPSIS = "Verify that Histogram::Data does not drop the maximum-valued input from its bins";
 
@@ -35,9 +35,10 @@ void usage ()
 vector<std::string> failures;
 
 
-// (min, max, num_bins): floating-point division can make (max - min) / bin_width
-//   round up to exactly num_bins for val == max, even though bin_width was itself
-//   derived as (max - min) / num_bins. Each of these triples reproduces that rounding.
+// (min, max, num_bins): since bin_width = (max - min) / num_bins, the bin index
+//   (val - min) / bin_width of val == max is num_bins, one past the last bin.
+//   For each of these triples that quotient evaluates to exactly num_bins;
+//   only in a minority of cases does rounding make it marginally smaller.
 struct Case { default_type min, max; size_t num_bins; };
 const Case cases[] = {
   { 0.0,   10.0,  3  },
@@ -117,6 +118,36 @@ void run ()
       total_in_range += data[i];
     if (total_in_range != 1)
       failures.push_back ("two out-of-range values were counted into the histogram bins (total " + str(total_in_range) + " instead of 1)");
+  }
+
+  // A value marginally below max can also yield bin index num_bins:
+  //   here (val - min) rounds to the same double as (max - min).
+  // Such a value is within range, so must be counted in the last bin.
+  ++extra_tests;
+  {
+    Calibrator calibrator (470);
+    calibrator (-942.67460148962994);
+    calibrator (377.84895575890096);
+    calibrator.finalize (1, false);
+    Data data (calibrator);
+    const default_type val = std::nextafter (calibrator.get_max(), calibrator.get_min());
+    data (val);
+    if (data.get_num_out_of_range() != 0 || data[data.size()-1] != 1)
+      failures.push_back ("value " + str(val, 17) + ", one ulp below the maximum " + str(calibrator.get_max(), 17) + ", was not counted in the last bin");
+  }
+
+  // Calibration from a single distinct value gives min == max and a zero bin width;
+  //   values equal to it must be counted in the last bin
+  ++extra_tests;
+  {
+    Calibrator calibrator (10);
+    calibrator (5.0);
+    calibrator.finalize (1, false);
+    Data data (calibrator);
+    data (5.0);
+    data (5.0);
+    if (data.get_num_out_of_range() != 0 || data[data.size()-1] != 2)
+      failures.push_back ("with a zero bin width, values equal to the calibrated minimum and maximum were not counted in the last bin");
   }
 
   if (failures.size()) {
