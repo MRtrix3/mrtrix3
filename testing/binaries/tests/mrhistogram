@@ -1,4 +1,26 @@
+# The following four tests are disabled: their results depend on the automatic bin width,
+#   which was likely unstable due to an erroneous lower quartile index (fixed in PR 3457).
+#   Re-activate them once that fix is merged; this will also require their reference data
+#   (absent from the test data repository) and the -abs tolerance syntax.
 #mrhistogram dwi.mif tmp.txt -force && testing_diff_matrix tmp.txt mrhistogram/out.txt 0.5
 #mrhistogram dwi.mif tmp.txt -mask mask.mif -force && testing_diff_matrix tmp.txt mrhistogram/masked.txt 0.5
 #mrhistogram dwi.mif tmp.txt -allvolumes -force && testing_diff_matrix tmp.txt mrhistogram/allvolumes.txt 0.5
 #mrhistogram dwi.mif tmp.txt -bins 100 -force && testing_diff_matrix tmp.txt mrhistogram/bins.txt 0.5
+# Binary mask, two bins: counts must be the numbers of zero-valued and unity-valued voxels;
+#   in particular, voxels with the maximum value (1) must not be dropped
+mrhistogram mask.mif tmp.txt -bins 2 -force && ONES=$(mrstats mask.mif -output count -mask mask.mif) && ALL=$(mrstats mask.mif -output count) && printf "0.25,0.75,\n%d,%d,\n" $((ALL-ONES)) $ONES > tmp_expected.txt && testing_diff_matrix tmp.txt tmp_expected.txt
+# Two volumes, the mask (values 0 and 1) and 2.5 times the mask (values 0 and 2.5); five bins of width 0.5 span [0, 2.5]:
+#   one histogram per volume, with zeros in the first bin, and ones in the third bin or 2.5 (the maximum) in the fifth bin
+mrcalc mask.mif 2.5 -mult tmp1.mif -force && mrcat mask.mif tmp1.mif tmp2.mif -axis 3 -force && mrhistogram tmp2.mif tmp.txt -bins 5 -force && ONES=$(mrstats mask.mif -output count -mask mask.mif) && ALL=$(mrstats mask.mif -output count) && printf "0.25,0.75,1.25,1.75,2.25,\n%d,0,%d,0,0,\n%d,0,0,0,%d,\n" $((ALL-ONES)) $ONES $((ALL-ONES)) $ONES > tmp_expected.txt && testing_diff_matrix tmp.txt tmp_expected.txt
+# As above, but one histogram across both volumes
+mrcalc mask.mif 2.5 -mult tmp1.mif -force && mrcat mask.mif tmp1.mif tmp2.mif -axis 3 -force && mrhistogram tmp2.mif tmp.txt -bins 5 -allvolumes -force && ONES=$(mrstats mask.mif -output count -mask mask.mif) && ALL=$(mrstats mask.mif -output count) && printf "0.25,0.75,1.25,1.75,2.25,\n%d,0,%d,0,%d,\n" $((2*(ALL-ONES))) $ONES $ONES > tmp_expected.txt && testing_diff_matrix tmp.txt tmp_expected.txt
+# Template histogram spanning [0, 1] applied to 2 times the mask (values 0 and 2):
+#   only the zeros may be counted, and the values outside of the template range must be reported
+mrhistogram mask.mif tmp1.txt -bins 2 -force && mrcalc mask.mif 2 -mult tmp1.mif -force && mrhistogram tmp1.mif tmp.txt -template tmp1.txt -force 2> tmp_stderr.txt && grep -q "outside of histogram range" tmp_stderr.txt && ONES=$(mrstats mask.mif -output count -mask mask.mif) && ALL=$(mrstats mask.mif -output count) && printf "0.25,0.75,\n%d,0,\n" $((ALL-ONES)) > tmp_expected.txt && testing_diff_matrix tmp.txt tmp_expected.txt
+# As above, but with the mask and 2 times the mask as two volumes, one histogram per volume:
+#   only the second volume has values outside of the template range,
+#   and a single warning must report the index of that volume and the number of such values
+mrhistogram mask.mif tmp1.txt -bins 2 -force && mrcalc mask.mif 2 -mult tmp1.mif -force && mrcat mask.mif tmp1.mif tmp2.mif -axis 3 -force && mrhistogram tmp2.mif tmp.txt -template tmp1.txt -force 2> tmp_stderr.txt && ONES=$(mrstats mask.mif -output count -mask mask.mif) && ALL=$(mrstats mask.mif -output count) && [ $(grep -c "outside of histogram range" tmp_stderr.txt) -eq 1 ] && grep -q "$((ONES)) values in volume index 1 lie outside of histogram range" tmp_stderr.txt && printf "0.25,0.75,\n%d,%d,\n%d,0,\n" $((ALL-ONES)) $ONES $((ALL-ONES)) > tmp_expected.txt && testing_diff_matrix tmp.txt tmp_expected.txt
+# As above, but with 2 times the mask as both the second and third of three volumes:
+#   a single warning must report the number of such volumes and the total number of such values
+mrhistogram mask.mif tmp1.txt -bins 2 -force && mrcalc mask.mif 2 -mult tmp1.mif -force && mrcat mask.mif tmp1.mif tmp1.mif tmp2.mif -axis 3 -force && mrhistogram tmp2.mif tmp.txt -template tmp1.txt -force 2> tmp_stderr.txt && ONES=$(mrstats mask.mif -output count -mask mask.mif) && ALL=$(mrstats mask.mif -output count) && [ $(grep -c "outside of histogram range" tmp_stderr.txt) -eq 1 ] && grep -q "$((2*ONES)) values in 2 of 3 volumes lie outside of histogram range" tmp_stderr.txt && printf "0.25,0.75,\n%d,%d,\n%d,0,\n%d,0,\n" $((ALL-ONES)) $ONES $((ALL-ONES)) $((ALL-ONES)) > tmp_expected.txt && testing_diff_matrix tmp.txt tmp_expected.txt
