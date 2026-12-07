@@ -1,1 +1,2 @@
 mrdegibbs b0.nii.gz - | testing_diff_image - mrdegibbs/b0_unring.nii.gz -abs 0.2
+mrcalc b0.nii.gz 0 -complex tmpcomplex.mif && ! mrdegibbs tmpcomplex.mif tmpout.mif 2> tmperr.txt && [ ! -e tmpout.mif ] && grep -qi "complex" tmperr.txt
