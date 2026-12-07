@@ -1,0 +1,11 @@
+mrcentroid dwi_mean.mif > tmp.txt && testing_diff_matrix tmp.txt mrcentroid/scanner.txt -abs 1e-3
+mrcentroid dwi_mean.mif -mask mask.mif > tmp.txt && testing_diff_matrix tmp.txt mrcentroid/scanner_masked.txt -abs 1e-3
+mrcentroid dwi_mean.mif -voxelspace > tmp.txt && testing_diff_matrix tmp.txt mrcentroid/voxel.txt -abs 1e-3
+mrcentroid dwi_mean.mif -mask mask.mif -voxelspace > tmp.txt && testing_diff_matrix tmp.txt mrcentroid/voxel_masked.txt -abs 1e-3
+# Non-finite values must be excluded: setting voxels outside the mask to NaN must reproduce the masked result
+# (testing_diff_matrix does not reject NaN, hence the explicit check of the output)
+mrcalc mask.mif dwi_mean.mif nan -if - | mrcentroid - > tmp.txt && ! grep -q -i nan tmp.txt && testing_diff_matrix tmp.txt mrcentroid/scanner_masked.txt -abs 1e-3
+# Zero total intensity within the mask must be refused rather than reported as NaN
+! mrcalc mask.mif 0 -mult - | mrcentroid dwi_mean.mif -mask -
+# A mask of matching dimensions but on a different voxel grid must provoke a warning
+mrtransform mask.mif -linear rotatez.txt - | mrcentroid dwi_mean.mif -mask - 2>&1 >/dev/null | grep -q "do not match"

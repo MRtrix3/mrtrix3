@@ -17,6 +17,11 @@ Usage
 
 -  *input*: the input image
 
+Description
+-----------
+
+Voxels containing non-finite values (NaN or infinity) are excluded from the calculation.
+
 Options
 -------
 
