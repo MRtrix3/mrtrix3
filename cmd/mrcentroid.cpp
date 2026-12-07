@@ -31,6 +31,9 @@ void usage ()
 
   SYNOPSIS = "Determine the centre of mass / centre of gravity of an image";
 
+  DESCRIPTION
+  + "Voxels containing non-finite values (NaN or infinity) are excluded from the calculation.";
+
   ARGUMENTS
   + Argument ("input", "the input image").type_image_in();
 
@@ -57,27 +60,38 @@ void run ()
   if (opt.size()) {
     mask = Image<bool>::open (opt[0][0]);
     check_dimensions (image, mask);
+    if (!voxel_grids_match_in_scanner_space (image, mask))
+      WARN ("Voxel grids of input image \"" + image.name() + "\" and mask image \"" + mask.name() + "\" do not match; "
+            "mask will be applied based on voxel correspondence, not scanner-space position");
   }
 
   Eigen::Vector3d com (0.0, 0.0, 0.0);
   default_type mass = 0.0;
   if (mask.valid()) {
     for (auto l = Loop(image) (image, mask); l; ++l) {
-      if (mask.value()) {
-        com += Eigen::Vector3d (image.index(0), image.index(1), image.index(2)) * image.value();
-        mass += image.value();
+      const value_type value = image.value();
+      if (mask.value() && std::isfinite (value)) {
+        com += Eigen::Vector3d (image.index(0), image.index(1), image.index(2)) * value;
+        mass += value;
       }
     }
   } else {
     for (auto l = Loop(image) (image); l; ++l) {
-      com += Eigen::Vector3d (image.index(0), image.index(1), image.index(2)) * image.value();
-      mass += image.value();
+      const value_type value = image.value();
+      if (std::isfinite (value)) {
+        com += Eigen::Vector3d (image.index(0), image.index(1), image.index(2)) * value;
+        mass += value;
+      }
     }
   }
+
+  if (mass == 0.0)
+    throw Exception ("Unable to determine centre of mass of image \"" + image.name() + "\": "
+                     "sum of image intensities" + std::string (mask.valid() ? " within mask" : "") + " is zero");
 
   com /= mass;
   if (!get_options ("voxelspace").size())
     com = Transform(image).voxel2scanner * com;
 
-  std::cout << com.transpose();
+  std::cout << com.transpose() << "\n";
 }
