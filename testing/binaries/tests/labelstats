@@ -1,0 +1,4 @@
+labelstats label2mesh/in.mif -output mass > tmp.txt && testing_diff_matrix tmp.txt labelstats/mass.txt -abs 0.5
+labelstats label2mesh/in.mif -output centre > tmp.txt && testing_diff_matrix tmp.txt labelstats/centre_scanner.txt -abs 1e-3
+labelstats label2mesh/in.mif -output centre -voxelspace > tmp.txt && testing_diff_matrix tmp.txt labelstats/centre_voxel.txt -abs 1e-3
+labelstats label2mesh/in.mif > tmp.txt
