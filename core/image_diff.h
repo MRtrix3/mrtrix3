@@ -105,6 +105,7 @@ namespace MR
   template <class ImageType1, class ImageType2>
     inline void check_images_voxel (ImageType1& in1, ImageType2& in2, const double tol = 0.0)
     {
+      check_headers (in1, in2);
       auto func = [&tol] (decltype(in1)& a, decltype(in2)& b) {
         double maxa = 0.0, maxb = 0.0;
         for (auto l = Loop(3) (a, b); l; ++l) {

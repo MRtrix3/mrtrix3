@@ -43,11 +43,14 @@ using value_type = float;
 
 void run ()
 {
+  if (get_options ("abs").size() && get_options ("frac").size())
+    throw Exception ("options -abs and -frac are mutually exclusive");
+
   DWI::Tractography::Properties properties1, properties2;
   DWI::Tractography::ScalarReader<value_type> reader1 (argument[0], properties1);
   DWI::Tractography::ScalarReader<value_type> reader2 (argument[1], properties2);
 
-  DWI::Tractography::check_properties_match (properties1, properties2, "scalar", false);
+  DWI::Tractography::check_properties_match (properties1, properties2, "scalar", true);
 
   DWI::Tractography::TrackScalar<value_type> tck_scalar1;
   DWI::Tractography::TrackScalar<value_type> tck_scalar2;
