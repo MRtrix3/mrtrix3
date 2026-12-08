@@ -491,8 +491,11 @@ namespace MR
       voxel_coord(1,1) = voxel_coord(1,3) = 0.5 * (in1.size(1) + in2.size(1));
       voxel_coord(2,2) = voxel_coord(2,3) = 0.5 * (in1.size(2) + in2.size(2));
 
-      double diff_in_scannercoord = std::sqrt((vs1.asDiagonal() * in1.transform().matrix() * voxel_coord -
-        vs2.asDiagonal() * in2.transform().matrix() * voxel_coord).colwise().squaredNorm().maxCoeff());
+      // Header transforms map real-space (mm) displacements along the image axes into scanner space;
+      //   voxel indices must therefore be scaled by voxel spacing before the transform is applied
+      const Eigen::Matrix<default_type, 3, 4> corners1 (in1.transform().matrix() * vs1.homogeneous().asDiagonal() * voxel_coord);
+      const Eigen::Matrix<default_type, 3, 4> corners2 (in2.transform().matrix() * vs2.homogeneous().asDiagonal() * voxel_coord);
+      const default_type diff_in_scannercoord = std::sqrt ((corners1 - corners2).colwise().squaredNorm().maxCoeff());
       DEBUG ("transforms_match: FOV difference in scanner coordinates: "+str(diff_in_scannercoord));
       return diff_in_scannercoord < (0.5*(vs1+vs2)).minCoeff() * tol;
     }
