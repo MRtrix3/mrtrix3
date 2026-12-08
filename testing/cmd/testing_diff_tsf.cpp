@@ -15,6 +15,7 @@
  */
 
 #include "command.h"
+#include "diff.h"
 #include "dwi/tractography/scalar_file.h"
 #include "dwi/tractography/streamline.h"
 
@@ -42,11 +43,14 @@ using value_type = float;
 
 void run ()
 {
+  if (get_options ("abs").size() && get_options ("frac").size())
+    throw Exception ("options -abs and -frac are mutually exclusive");
+
   DWI::Tractography::Properties properties1, properties2;
   DWI::Tractography::ScalarReader<value_type> reader1 (argument[0], properties1);
   DWI::Tractography::ScalarReader<value_type> reader2 (argument[1], properties2);
 
-  DWI::Tractography::check_properties_match (properties1, properties2, "scalar", false);
+  DWI::Tractography::check_properties_match (properties1, properties2, "scalar", true);
 
   DWI::Tractography::TrackScalar<value_type> tck_scalar1;
   DWI::Tractography::TrackScalar<value_type> tck_scalar2;
@@ -63,7 +67,7 @@ void run ()
         throw Exception ("track scalar length mismatch - test FAILED");
 
       for (size_t i = 0; i < tck_scalar1.size(); ++i) {
-        if (abs ((tck_scalar1[i] - tck_scalar2[i]) / (0.5 * (tck_scalar1[i] + tck_scalar2[i]))) > tol)
+        if (!Diff::match_frac (tck_scalar1[i], tck_scalar2[i], tol))
           throw Exception ("track scalar files \"" + str(argument[0]) + "\" and \"" + str(argument[1]) + "\" do not match within fractional precision of " + str(tol)
                            + " (" + str(cdouble (tck_scalar1[i])) + " vs " + str(cdouble (tck_scalar2[i])) + ")");
       }
@@ -83,7 +87,7 @@ void run ()
         throw Exception ("track scalar length mismatch - test FAILED");
 
       for (size_t i = 0; i < tck_scalar1.size(); ++i) {
-        if (abs (tck_scalar1[i] - tck_scalar2[i]) > tol)
+        if (!Diff::match_abs (tck_scalar1[i], tck_scalar2[i], tol))
           throw Exception ("track scalar files \"" + str(argument[0]) + "\" and \"" + str(argument[1]) + "\" do not match within absolute precision of " + str(tol)
                            + " (" + str(cdouble (tck_scalar1[i])) + " vs " + str(cdouble (tck_scalar2[i])) + ")");
       }
@@ -91,6 +95,12 @@ void run ()
 
   }
 
+  // Non-finite values cannot be stored as data in a track scalar file
+  //   (NaN delimits tracks, Inf terminates the file);
+  //   a non-finite value in the first file may therefore truncate it,
+  //   which must not go undetected
+  if (reader2 (tck_scalar2))
+    throw Exception ("more tracks in second file than first file - test FAILED");
 
   CONSOLE ("track scalar files checked OK");
 }

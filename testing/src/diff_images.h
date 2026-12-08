@@ -54,6 +54,9 @@ namespace MR
       auto image_opt = App::get_options ("image");
       auto voxel_opt = App::get_options ("voxel");
 
+      if (size_t(abs_opt.size()) + size_t(frac_opt.size()) + size_t(image_opt.size()) + size_t(voxel_opt.size()) > 1)
+        throw Exception ("options -abs, -frac, -image and -voxel are mutually exclusive");
+
       if (abs_opt.size()){
         check_images_abs (in1, in2, abs_opt[0][0]);
       } else if (frac_opt.size()) {

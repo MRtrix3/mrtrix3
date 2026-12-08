@@ -17,6 +17,7 @@
 #include <fstream>
 
 #include "command.h"
+#include "diff.h"
 #include "types.h"
 
 #include <Eigen/Dense>
@@ -44,77 +45,61 @@ void usage ()
 
 
 
+enum class tolerance_t { ABSOLUTE, FRACTIONAL };
+
+
+
+template <typename ValueType>
+void compare (const Eigen::Matrix<ValueType, Eigen::Dynamic, Eigen::Dynamic>& in1,
+              const Eigen::Matrix<ValueType, Eigen::Dynamic, Eigen::Dynamic>& in2,
+              const tolerance_t tolerance_type,
+              const default_type tolerance)
+{
+  const std::string names = "matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + "\"";
+
+  if (in1.rows() != in2.rows() || in1.cols() != in2.cols())
+    throw Exception (names + " do not have matching sizes"
+                     " (" + str(in1.rows()) + "x" + str(in1.cols()) + " vs " + str(in2.rows()) + "x" + str(in2.cols()) + ")");
+
+  for (ssize_t col = 0; col != in1.cols(); ++col) {
+    for (ssize_t row = 0; row != in1.rows(); ++row) {
+      const bool match = tolerance_type == tolerance_t::FRACTIONAL ?
+                         Diff::match_frac (in1(row, col), in2(row, col), tolerance) :
+                         Diff::match_abs (in1(row, col), in2(row, col), tolerance);
+      if (!match)
+        throw Exception (names + " do not match within "
+                         + (tolerance_type == tolerance_t::FRACTIONAL ? "fractional" : "absolute")
+                         + " precision of " + str(tolerance)
+                         + " ((" + str(row) + ", " + str(col) + "): " + str(in1(row, col)) + " vs " + str(in2(row, col)) + ")");
+    }
+  }
+}
 
 
 
 void run ()
 {
-
-  const default_type tolerance_frac = get_option_value ("frac", 0.0);
-  const default_type tolerance_abs = get_option_value ("abs", 0.0);
+  auto opt_abs = get_options ("abs");
+  auto opt_frac = get_options ("frac");
+  if (opt_abs.size() && opt_frac.size())
+    throw Exception ("options -abs and -frac are mutually exclusive");
+  const tolerance_t tolerance_type = opt_frac.size() ? tolerance_t::FRACTIONAL : tolerance_t::ABSOLUTE;
+  const default_type tolerance = opt_frac.size() ? default_type (opt_frac[0][0]) :
+                                 (opt_abs.size() ? default_type (opt_abs[0][0]) : 0.0);
 
   Eigen::MatrixXd in1, in2;
-
+  bool is_complex = false;
   try {
     in1 = load_matrix<double> (argument[0]);
     in2 = load_matrix<double> (argument[1]);
   } catch (Exception&) {
-
-    const auto in1c = load_matrix<cdouble> (argument[0]);
-    const auto in2c = load_matrix<cdouble> (argument[1]);
-
-    if (in1c.rows() != in2c.rows() || in1c.cols() != in2c.cols())
-      throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + "\" do not have matching sizes"
-                       " (" + str(in1.rows()) + "x" + str(in1c.cols()) + " vs " + str(in2c.rows()) + "x" + str(in2c.cols()) + ")");
-
-    if (bool(tolerance_frac)) {
-      for (ssize_t col = 0; col != in1c.cols(); ++col) {
-        for (ssize_t row = 0; row != in1c.rows(); ++row) {
-          if ((abs (in1c(row, col).real() - in2c(row, col).real()) / (0.5 * (in1c(row, col).real() + in2c(row, col).real())) > tolerance_frac)
-              || (abs (in1c(row, col).imag() - in2c(row, col).imag()) / (0.5 * (in1c(row, col).imag() + in2c(row, col).imag())) > tolerance_frac))
-            throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within fractional precision of " + str(tolerance_frac)
-                             + " ((" + str(row) + ", " + str(col) + "): " + str(in1c(row, col)) + " vs " + str(in2c(row, col)) + ")");
-        }
-      }
-    }
-
-    if (bool(tolerance_abs) || !bool(tolerance_frac)) {
-      for (ssize_t col = 0; col != in1c.cols(); ++col) {
-        for (ssize_t row = 0; row != in1c.rows(); ++row) {
-          if ((abs (in1c(row, col).real() - in2c(row, col).real()) > tolerance_abs)
-              || (abs (in1c(row, col).imag() - in2c(row, col).imag()) > tolerance_abs))
-            throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within absolute precision of " + str(tolerance_abs)
-                             + " ((" + str(row) + ", " + str(col) + "): " + str(in1c(row, col)) + " vs " + str(in2c(row, col)) + ")");
-        }
-      }
-    }
-
-    return;
+    is_complex = true;
   }
 
-  if (in1.rows() != in2.rows() || in1.cols() != in2.cols())
-    throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + "\" do not have matching sizes"
-                     " (" + str(in1.rows()) + "x" + str(in1.cols()) + " vs " + str(in2.rows()) + "x" + str(in2.cols()) + ")");
-
-  if (bool(tolerance_frac)) {
-    for (ssize_t col = 0; col != in1.cols(); ++col) {
-      for (ssize_t row = 0; row != in1.rows(); ++row) {
-        if (abs (in1(row, col) - in2(row, col)) / (0.5 * (in1(row, col) + in2(row, col))) > tolerance_frac)
-          throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within fractional precision of " + str(tolerance_abs)
-                           + " ((" + str(row) + ", " + str(col) + "): " + str(in1(row, col)) + " vs " + str(in2(row, col)) + ")");
-      }
-    }
-  }
-
-  if (bool(tolerance_abs) || !bool(tolerance_frac)) {
-    for (ssize_t col = 0; col != in1.cols(); ++col) {
-      for (ssize_t row = 0; row != in1.rows(); ++row) {
-        if (abs (in1(row, col) - in2(row, col)) > tolerance_abs)
-          throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within absolute precision of " + str(tolerance_abs)
-                           + " ((" + str(row) + ", " + str(col) + "): " + str(in1(row, col)) + " vs " + str(in2(row, col)) + ")");
-      }
-    }
-  }
+  if (is_complex)
+    compare (load_matrix<cdouble> (argument[0]), load_matrix<cdouble> (argument[1]), tolerance_type, tolerance);
+  else
+    compare (in1, in2, tolerance_type, tolerance);
 
   CONSOLE ("data checked OK");
 }

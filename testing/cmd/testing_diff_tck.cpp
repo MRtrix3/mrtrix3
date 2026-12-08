@@ -14,9 +14,8 @@
  * For more details, see http://www.mrtrix.org/.
  */
 
-#include <limits>
-
 #include "command.h"
+#include "diff.h"
 #include "types.h"
 #include "dwi/tractography/file.h"
 #include "dwi/tractography/properties.h"
@@ -46,7 +45,10 @@ void usage ()
   + "If the streamlines are not guaranteed to be provided in the same order between the "
     "two files, using the -unordered option will result in, for every streamline in the "
     "first input file, comparison against every streamline in the second file, with the "
-    "distance to the nearest streamline in the second file compared against the threshold.";
+    "distance to the nearest streamline in the second file compared against the threshold."
+
+  + "A streamline vertex containing a non-finite coordinate matches only a vertex "
+    "with that same non-finite value in that coordinate.";
 
   ARGUMENTS
   + Argument ("tck1", "the file from which all tracks will be checked.").type_tracks_in ()
@@ -64,20 +66,30 @@ void usage ()
 }
 
 
-inline bool within_haussdorf (const DWI::Tractography::Streamline<>& tck1, const DWI::Tractography::Streamline<>& tck2, float tol)
+// Directed Hausdorff criterion: every vertex in "from" has a matching vertex in "to"
+inline bool within_directed_hausdorff (const DWI::Tractography::Streamline<>& from, const DWI::Tractography::Streamline<>& to, const default_type tol)
 {
-  tol *= tol;
-  for (const auto& a : tck1) {
-    float distance = std::numeric_limits<float>::max();
-    for (const auto& b : tck2)
-      distance = std::min (distance, (a - b).squaredNorm());
-    if (distance > tol)
+  for (const auto& a : from) {
+    bool match_found = false;
+    for (const auto& b : to) {
+      if (Diff::match_position (a, b, tol)) {
+        match_found = true;
+        break;
+      }
+    }
+    if (!match_found)
       return false;
   }
   return true;
 }
 
-inline bool within_haussdorf (const DWI::Tractography::Streamline<>& tck, const vector<DWI::Tractography::Streamline<>>& list, float tol)
+// Symmetric Hausdorff criterion
+inline bool within_haussdorf (const DWI::Tractography::Streamline<>& tck1, const DWI::Tractography::Streamline<>& tck2, const default_type tol)
+{
+  return within_directed_hausdorff (tck1, tck2, tol) && within_directed_hausdorff (tck2, tck1, tol);
+}
+
+inline bool within_haussdorf (const DWI::Tractography::Streamline<>& tck, const vector<DWI::Tractography::Streamline<>>& list, const default_type tol)
 {
   for (auto& tck2 : list) {
     if (within_haussdorf (tck, tck2, tol))
@@ -91,7 +103,7 @@ inline bool within_haussdorf (const DWI::Tractography::Streamline<>& tck, const 
 void run ()
 {
   const size_t maxfail = get_option_value ("maxfail", DEFAULT_MAXFAIL);
-  const float tol = get_option_value ("distance", DEFAULT_HAUSDORFF);
+  const default_type tol = get_option_value ("distance", DEFAULT_HAUSDORFF);
 
   size_t mismatch_count = 0;
 
