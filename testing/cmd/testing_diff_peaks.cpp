@@ -39,6 +39,10 @@ void usage ()
     "A peak containing any non-finite value (e.g. NaN to denote the absence of a peak) "
     "matches only a peak with identical values."
 
+  + "A direction tolerance t permits an angle of up to acos(1-t) between directions; "
+    "for small angles, t is approximately half the square of the angle in radians "
+    "(e.g. 1e-6 corresponds to approximately 0.08 degrees)."
+
   + "Peak amplitudes (vector norms) are compared only if the -amplitude option is specified.";
 
   ARGUMENTS
@@ -56,36 +60,14 @@ void run ()
 {
   auto in1 = Image<double>::open (argument[0]);
   auto in2 = Image<double>::open (argument[1]);
-  check_headers (in1, in2);
-  if (in1.ndim() != 4)
-    throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" are not 4D");
-  if (in1.size(3) % 3)
-    throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" do not contain XYZ peak directions");
+  if (in1.ndim() != 4 || in2.ndim() != 4)
+    throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" are not both 4D");
 
-  const default_type tol = argument[2];
   auto opt = get_options ("amplitude");
-  const bool test_amplitude = opt.size();
-  const default_type amplitude_tol = test_amplitude ? default_type (opt[0][0]) : 0.0;
-
-  ThreadedLoop (in1, 0, 3)
-  .run ([&tol, &test_amplitude, &amplitude_tol] (decltype(in1)& a, decltype(in2)& b)
-  {
-    for (size_t i = 0; i != size_t(a.size(3)); i += 3) {
-      Eigen::Vector3d veca, vecb;
-      for (size_t axis = 0; axis != 3; ++axis) {
-        a.index(3) = b.index(3) = i + axis;
-        veca[axis] = a.value();
-        vecb[axis] = b.value();
-      }
-      if (!Diff::match_direction (veca, vecb, tol, Diff::direction_symmetry_t::ANTIPODAL))
-        throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within specified precision of " + str(tol)
-                         + " ( [" + str(veca.transpose().cast<float>()) + "] vs [" + str(vecb.transpose().cast<float>()) + "])");
-      // Directions matching guarantees that either both or neither vectors are finite
-      if (test_amplitude && veca.allFinite() && !Diff::match_frac (veca.norm(), vecb.norm(), amplitude_tol))
-        throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match peak amplitude within fractional precision of " + str(amplitude_tol)
-                         + " ( [" + str(veca.transpose().cast<float>()) + "] vs [" + str(vecb.transpose().cast<float>()) + "])");
-    }
-  }, in1, in2);
+  check_images_directions (in1, in2, 3, default_type (argument[2]),
+                           Diff::direction_symmetry_t::ANTIPODAL,
+                           opt.size() ? Diff::vector_magnitude_t::MATCH : Diff::vector_magnitude_t::IGNORE,
+                           opt.size() ? default_type (opt[0][0]) : 0.0);
 
   CONSOLE ("data checked OK");
 }

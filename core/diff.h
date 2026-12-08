@@ -117,17 +117,26 @@ namespace MR
     //! whether a direction and its negation are to be considered equivalent
     enum class direction_symmetry_t { NONE, ANTIPODAL };
 
+    //! whether the magnitudes of vectors encoding directions are to be compared
+    /*! IGNORE where vectors are expected to be of unit norm, or where norm carries no meaning;
+     *  MATCH where the norm encodes a quantity (e.g. peak amplitude). */
+    enum class vector_magnitude_t { IGNORE, MATCH };
+
     //! test whether two direction vectors match
     /*! - If any component of either vector is non-finite,
      *    the vector does not encode a direction;
      *    the two vectors must then match exactly component-wise
      *    (with NaN matching NaN).
+     *  - Identical vectors always match.
      *  - A vector of zero norm encodes the absence of a direction,
      *    and matches only another vector of zero norm.
      *  - Otherwise, the vector norms are disregarded,
      *    and the two directions match if one minus the dot product of the unit vectors
-     *    (the absolute dot product for antipodally symmetric data)
-     *    does not exceed \a tolerance. */
+     *    (the absolute dot product if \a symmetry is ANTIPODAL)
+     *    does not exceed \a tolerance.
+     *
+     * Vector norms are not compared;
+     * where they are meaningful, compare them separately using match_frac(). */
     template <class VectorType1, class VectorType2>
     inline bool match_direction (const Eigen::MatrixBase<VectorType1>& a,
                                  const Eigen::MatrixBase<VectorType2>& b,
@@ -142,6 +151,9 @@ namespace MR
         }
         return true;
       }
+      // Rounding error in the dot product of identical non-unit vectors may otherwise exceed a zero tolerance
+      if ((a.template cast<default_type>().array() == b.template cast<default_type>().array()).all())
+        return true;
       const default_type norm_a = a.template cast<default_type>().norm();
       const default_type norm_b = b.template cast<default_type>().norm();
       if (norm_a == 0.0 || norm_b == 0.0)

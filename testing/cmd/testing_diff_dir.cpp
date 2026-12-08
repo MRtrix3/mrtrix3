@@ -35,7 +35,11 @@ void usage ()
     "corresponding rows are compared as directions, "
     "using the dot product of their unit vectors. "
     "A direction of zero norm matches only another direction of zero norm. "
-    "A row containing any non-finite value matches only a row with identical values.";
+    "A row containing any non-finite value matches only a row with identical values."
+
+  + "A direction tolerance t permits an angle of up to acos(1-t) between directions; "
+    "for small angles, t is approximately half the square of the angle in radians "
+    "(e.g. 1e-6 corresponds to approximately 0.08 degrees).";
 
   ARGUMENTS
   + Argument ("dir1", "directions file").type_file_in ()

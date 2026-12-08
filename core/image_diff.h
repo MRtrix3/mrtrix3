@@ -127,6 +127,56 @@ namespace MR
       ThreadedLoop (in1, 0, 3).run (func, in1, in2);
     }
 
+  //! check images containing 3-vectors are the same within a direction tolerance
+  /*! Each consecutive triplet of values along axis \a axis is interpreted as a 3-vector,
+   * and corresponding vectors are compared as directions using Diff::match_direction(),
+   * with \a tolerance being the maximal acceptable difference between unity
+   * and the (absolute, if \a symmetry is ANTIPODAL) dot product of the unit vectors.
+   * If \a magnitude is MATCH, the norms of corresponding (finite) vectors
+   * must additionally match within fractional tolerance \a magnitude_tolerance. */
+  template <class ImageType1, class ImageType2>
+    inline void check_images_directions (ImageType1& in1, ImageType2& in2,
+                                         const size_t axis,
+                                         const default_type tolerance,
+                                         const Diff::direction_symmetry_t symmetry,
+                                         const Diff::vector_magnitude_t magnitude = Diff::vector_magnitude_t::IGNORE,
+                                         const default_type magnitude_tolerance = 0.0)
+    {
+      check_headers (in1, in2);
+      if (axis >= in1.ndim())
+        throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" do not possess axis " + str(axis) + " along which to read 3-vectors");
+      if (in1.size (axis) % 3)
+        throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" do not contain 3-vectors along axis " + str(axis)
+                         + " (size " + str(in1.size (axis)) + " is not a multiple of 3)");
+
+      vector<size_t> loop_axes;
+      for (size_t i = 0; i != in1.ndim(); ++i) {
+        if (i != axis)
+          loop_axes.push_back (i);
+      }
+
+      auto func = [&] (decltype(in1)& a, decltype(in2)& b) {
+        for (ssize_t i = 0; i != a.size (axis); i += 3) {
+          Eigen::Vector3d veca, vecb;
+          for (size_t element = 0; element != 3; ++element) {
+            a.index (axis) = b.index (axis) = i + element;
+            veca[element] = a.value();
+            vecb[element] = b.value();
+          }
+          if (!Diff::match_direction (veca, vecb, tolerance, symmetry))
+            throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match in direction within precision of " + str(tolerance)
+                             + " ([" + str(veca.transpose()) + "] vs [" + str(vecb.transpose()) + "])");
+          // Directions matching guarantees that either both or neither vectors are finite
+          if (magnitude == Diff::vector_magnitude_t::MATCH && veca.allFinite()
+              && !Diff::match_frac (veca.norm(), vecb.norm(), magnitude_tolerance))
+            throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match in vector magnitude within fractional precision of " + str(magnitude_tolerance)
+                             + " ([" + str(veca.transpose()) + "] vs [" + str(vecb.transpose()) + "])");
+        }
+      };
+
+      ThreadedLoop (in1, loop_axes).run (func, in1, in2);
+    }
+
   //! check headers contain the same key-value entries
   template <class HeaderType1, class HeaderType2>
     inline void check_keyvals (const HeaderType1& in1, const HeaderType2& in2)
