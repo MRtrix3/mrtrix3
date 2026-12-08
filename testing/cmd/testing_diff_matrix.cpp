@@ -17,6 +17,7 @@
 #include <fstream>
 
 #include "command.h"
+#include "diff.h"
 #include "types.h"
 
 #include <Eigen/Dense>
@@ -70,8 +71,7 @@ void run ()
     if (bool(tolerance_frac)) {
       for (ssize_t col = 0; col != in1c.cols(); ++col) {
         for (ssize_t row = 0; row != in1c.rows(); ++row) {
-          if ((abs (in1c(row, col).real() - in2c(row, col).real()) / (0.5 * (in1c(row, col).real() + in2c(row, col).real())) > tolerance_frac)
-              || (abs (in1c(row, col).imag() - in2c(row, col).imag()) / (0.5 * (in1c(row, col).imag() + in2c(row, col).imag())) > tolerance_frac))
+          if (!Diff::match_frac (in1c(row, col), in2c(row, col), tolerance_frac))
             throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within fractional precision of " + str(tolerance_frac)
                              + " ((" + str(row) + ", " + str(col) + "): " + str(in1c(row, col)) + " vs " + str(in2c(row, col)) + ")");
         }
@@ -81,8 +81,7 @@ void run ()
     if (bool(tolerance_abs) || !bool(tolerance_frac)) {
       for (ssize_t col = 0; col != in1c.cols(); ++col) {
         for (ssize_t row = 0; row != in1c.rows(); ++row) {
-          if ((abs (in1c(row, col).real() - in2c(row, col).real()) > tolerance_abs)
-              || (abs (in1c(row, col).imag() - in2c(row, col).imag()) > tolerance_abs))
+          if (!Diff::match_abs (in1c(row, col), in2c(row, col), tolerance_abs))
             throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within absolute precision of " + str(tolerance_abs)
                              + " ((" + str(row) + ", " + str(col) + "): " + str(in1c(row, col)) + " vs " + str(in2c(row, col)) + ")");
         }
@@ -99,7 +98,7 @@ void run ()
   if (bool(tolerance_frac)) {
     for (ssize_t col = 0; col != in1.cols(); ++col) {
       for (ssize_t row = 0; row != in1.rows(); ++row) {
-        if (abs (in1(row, col) - in2(row, col)) / (0.5 * (in1(row, col) + in2(row, col))) > tolerance_frac)
+        if (!Diff::match_frac (in1(row, col), in2(row, col), tolerance_frac))
           throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within fractional precision of " + str(tolerance_abs)
                            + " ((" + str(row) + ", " + str(col) + "): " + str(in1(row, col)) + " vs " + str(in2(row, col)) + ")");
       }
@@ -109,7 +108,7 @@ void run ()
   if (bool(tolerance_abs) || !bool(tolerance_frac)) {
     for (ssize_t col = 0; col != in1.cols(); ++col) {
       for (ssize_t row = 0; row != in1.rows(); ++row) {
-        if (abs (in1(row, col) - in2(row, col)) > tolerance_abs)
+        if (!Diff::match_abs (in1(row, col), in2(row, col), tolerance_abs))
           throw Exception ("matrices \"" + Path::basename (argument[0]) + "\" and \"" + Path::basename (argument[1]) + " do not match within absolute precision of " + str(tolerance_abs)
                            + " ((" + str(row) + ", " + str(col) + "): " + str(in1(row, col)) + " vs " + str(in2(row, col)) + ")");
       }

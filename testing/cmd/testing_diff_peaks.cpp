@@ -15,6 +15,7 @@
  */
 
 #include "command.h"
+#include "diff.h"
 #include "progressbar.h"
 #include "datatype.h"
 
@@ -31,10 +32,16 @@ void usage ()
 
   SYNOPSIS = "Compare two peak images for differences, within specified tolerance";
 
+  DESCRIPTION
+  + "Peak orientations are compared using the absolute dot product of their unit vectors. "
+    "A peak of zero norm denotes the absence of a peak, and matches only another peak of zero norm. "
+    "A peak containing any non-finite value (e.g. NaN to denote the absence of a peak) "
+    "matches only a peak with identical values.";
+
   ARGUMENTS
   + Argument ("peaks1", "a peaks image.").type_image_in ()
   + Argument ("peaks2", "another peaks image.").type_image_in ()
-  + Argument ("tolerance", "the dot product difference to consider acceptable").type_float (0.0);
+  + Argument ("tolerance", "the maximal acceptable difference between unity and the absolute dot product of corresponding unit vectors").type_float (0.0);
 }
 
 
@@ -74,11 +81,9 @@ void run ()
         veca[axis] = a.value();
         vecb[axis] = b.value();
       }
-      const double norma = veca.norm(), normb = vecb.norm();
-      veca.normalize(); vecb.normalize();
-      const double dp = abs (veca.dot (vecb));
-      if (norma && normb && (1.0 - dp > tol))
-        throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within specified precision of " + str(tol) + " ( [" + str(veca.transpose().cast<float>()) + "] vs [" + str(vecb.transpose().cast<float>()) + "], norms [" + str(norma) + " " + str(normb) + "], dot product = " + str(dp) + ")");
+      if (!Diff::match_direction (veca, vecb, tol, Diff::direction_symmetry_t::ANTIPODAL))
+        throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within specified precision of " + str(tol)
+                         + " ( [" + str(veca.transpose().cast<float>()) + "] vs [" + str(vecb.transpose().cast<float>()) + "])");
     }
   }, in1, in2);
 

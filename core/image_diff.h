@@ -19,6 +19,7 @@
 
 #include <set>
 
+#include "diff.h"
 #include "image_helpers.h"
 #include "algo/loop.h"
 
@@ -26,19 +27,24 @@ namespace MR
 {
 
    //! check image headers are the same (dimensions, spacing & transform)
+  /*! Voxel spacings must match within a fractional tolerance,
+   * and transform elements within an absolute tolerance;
+   * non-finite values (e.g. undefined spacing along a non-spatial axis)
+   * must be present identically in both headers. */
   template <class HeaderType1, class HeaderType2>
     inline void check_headers (HeaderType1& in1, HeaderType2& in2)
     {
       check_dimensions (in1, in2);
       for (size_t i = 0; i < in1.ndim(); ++i) {
-        if (std::isfinite (in1.spacing(i)))
-          if (abs ((in1.spacing(i) - in2.spacing(i)) / (in1.spacing(i) + in2.spacing(i))) > 1e-4)
-            throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" do not have matching voxel spacings on axis " + str(i) +
-                " (" + str(in1.spacing(i)) + " vs " + str(in2.spacing(i)) + ")");
+        // Fractional tolerance of 2e-4 relative to the mean spacing
+        //   (equivalently 1e-4 relative to the sum of the spacings)
+        if (!Diff::match_frac (in1.spacing(i), in2.spacing(i), 2e-4))
+          throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" do not have matching voxel spacings on axis " + str(i) +
+              " (" + str(in1.spacing(i)) + " vs " + str(in2.spacing(i)) + ")");
       }
       for (size_t i  = 0; i < 3; ++i) {
         for (size_t j  = 0; j < 4; ++j) {
-          if (abs (in1.transform().matrix()(i,j) - in2.transform().matrix()(i,j)) > 0.001)
+          if (!Diff::match_abs (in1.transform().matrix()(i,j), in2.transform().matrix()(i,j), 0.001))
             throw Exception ("images \"" + in1.name() + "\" and \"" + in2.name() + "\" do not have matching header transforms:\n" +
                 str(in1.transform().matrix()) + "\nvs:\n " + str(in2.transform().matrix()) + ")");
         }
@@ -53,7 +59,7 @@ namespace MR
       check_headers (in1, in2);
       ThreadedLoop (in1)
       .run ([&tol] (const ImageType1& a, const ImageType2& b) {
-          if (abs (cdouble (a.value()) - cdouble (b.value())) > tol)
+          if (!Diff::match_abs (cdouble (a.value()), cdouble (b.value()), tol))
             throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within absolute precision of " + str(tol)
                  + " (" + str(cdouble (a.value())) + " vs " + str(cdouble (b.value())) + ")");
           }, in1, in2);
@@ -67,13 +73,16 @@ namespace MR
       check_headers (in1, in2);
       ThreadedLoop (in1)
       .run ([&tol] (const ImageType1& a, const ImageType2& b) {
-          if (abs ((cdouble (a.value()) - cdouble (b.value())) / (0.5 * (cdouble (a.value()) + cdouble (b.value())))) > tol)
+          if (!Diff::match_frac (cdouble (a.value()), cdouble (b.value()), tol))
           throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within fractional precision of " + str(tol)
                + " (" + str(cdouble (a.value())) + " vs " + str(cdouble (b.value())) + ")");
           }, in1, in2);
     }
 
   //! check images are the same within a tolerance defined by a third image
+  /*! Each tolerance value must be non-negative;
+   * an infinite tolerance permits any difference between finite values,
+   * but non-finite values must nevertheless match exactly. */
   template <class ImageType1, class ImageType2, class ImageTypeTol>
     inline void check_images_tolimage (ImageType1& in1, ImageType2& in2, ImageTypeTol& tol) {
 
@@ -81,25 +90,34 @@ namespace MR
       check_headers (in1, tol);
       ThreadedLoop (in1)
       .run ([] (const ImageType1& a, const ImageType2& b, const ImageTypeTol& t) {
-          if (abs (cdouble (a.value()) - cdouble (b.value())) > t.value())
+          const default_type tolerance = t.value();
+          if (std::isnan (tolerance) || tolerance < 0.0)
+            throw Exception ("tolerance image \"" + t.name() + "\" contains invalid value " + str(tolerance));
+          if (!Diff::match_abs (cdouble (a.value()), cdouble (b.value()), tolerance))
           throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within precision of \"" + t.name() + "\""
-               + " (" + str(cdouble (a.value())) + " vs " + str(cdouble (b.value())) + ", tolerance " + str(t.value()) + ")");
+               + " (" + str(cdouble (a.value())) + " vs " + str(cdouble (b.value())) + ", tolerance " + str(tolerance) + ")");
           }, in1, in2, tol);
     }
 
   //! check images are the same within a fractional tolerance relative to the maximum value in the voxel
+  /*! The maximal voxel value is computed from finite values only;
+   * non-finite values must match exactly. */
   template <class ImageType1, class ImageType2>
     inline void check_images_voxel (ImageType1& in1, ImageType2& in2, const double tol = 0.0)
     {
       auto func = [&tol] (decltype(in1)& a, decltype(in2)& b) {
         double maxa = 0.0, maxb = 0.0;
         for (auto l = Loop(3) (a, b); l; ++l) {
-          maxa = std::max (maxa, abs (cdouble(a.value())));
-          maxb = std::max (maxb, abs (cdouble(b.value())));
+          const double absa = abs (cdouble (a.value()));
+          const double absb = abs (cdouble (b.value()));
+          if (std::isfinite (absa))
+            maxa = std::max (maxa, absa);
+          if (std::isfinite (absb))
+            maxb = std::max (maxb, absb);
         }
         const double threshold = tol * 0.5 * (maxa + maxb);
         for (auto l = Loop(3) (a, b); l; ++l) {
-          if (abs (cdouble (a.value()) - cdouble (b.value())) > threshold)
+          if (!Diff::match_abs (cdouble (a.value()), cdouble (b.value()), threshold))
             throw Exception ("images \"" + a.name() + "\" and \"" + b.name() + "\" do not match within " + str(tol) + " of maximal voxel value"
                            + " (" + str(cdouble (a.value())) + " vs " + str(cdouble (b.value())) + ")");
         }
@@ -174,7 +192,7 @@ namespace MR
        if (!headers_match (in1, in2))
          return false;
        for (auto i = Loop (in1)(in1, in2); i; ++i)
-         if (abs (cdouble (in1.value()) - cdouble (in2.value())) > tol)
+         if (!Diff::match_abs (cdouble (in1.value()), cdouble (in2.value()), tol))
            return false;
        return true;
      }

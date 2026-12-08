@@ -15,6 +15,7 @@
  */
 
 #include "command.h"
+#include "diff.h"
 #include "progressbar.h"
 
 #include "types.h"
@@ -31,7 +32,12 @@ void usage ()
   SYNOPSIS = "Compare two mesh files for differences, within specified tolerance";
 
   DESCRIPTION
-  + "Note that vertex normals are currently not tested.";
+  + "Note that vertex normals are currently not tested."
+
+  + "A vertex containing a non-finite coordinate matches only a vertex "
+    "with that same non-finite value in that coordinate; "
+    "note however that files containing a single mesh are rejected at read time "
+    "if any vertex contains NaN.";
 
   ARGUMENTS
   + Argument ("in1", "a mesh file.").type_file_in ()
@@ -41,27 +47,37 @@ void usage ()
 
 
 
+// Read a file containing either a single mesh, or multiple mesh objects (OBJ format only)
+MR::Surface::MeshMulti load (const std::string& path)
+{
+  MR::Surface::MeshMulti result;
+  try {
+    MR::Surface::Mesh mesh (path);
+    result.push_back (mesh);
+  } catch (Exception& e_single) {
+    if (!Path::has_suffix (path, "obj") && !Path::has_suffix (path, "OBJ"))
+      throw;
+    try {
+      result.load (path);
+    } catch (Exception& e_multi) {
+      Exception e (e_single, "Unable to read file \"" + path + "\" as a single mesh (error above)");
+      e.push_back (e_multi);
+      e.push_back ("Unable to read file \"" + path + "\" as multiple OBJ mesh objects (error above)");
+      throw e;
+    }
+  }
+  return result;
+}
+
+
+
 void run ()
 {
-  const default_type dist_sq = Math::pow2 (default_type(argument[2]));
+  const default_type tolerance = argument[2];
 
-  MR::Surface::MeshMulti multi_in1, multi_in2;
+  const MR::Surface::MeshMulti multi_in1 = load (argument[0]);
+  const MR::Surface::MeshMulti multi_in2 = load (argument[1]);
 
-  // Read in the mesh data
-  try {
-    MR::Surface::Mesh mesh (argument[0]);
-    multi_in1.push_back (mesh);
-  } catch (...) {
-    multi_in1.load (argument[0]);
-  }
-  
-  try {
-    MR::Surface::Mesh mesh (argument[1]);
-    multi_in2.push_back (mesh);
-  } catch (...) {
-    multi_in2.load (argument[1]);
-  }
-  
   if (multi_in1.size() != multi_in2.size())
     throw Exception ("Mismatched number of mesh objects (" + str(multi_in1.size()) + " - " + str(multi_in2.size()) + ") - test FAILED");
   
@@ -96,7 +112,7 @@ void run ()
       for (size_t a = 0; a != 3; ++a) {
         size_t b = 0;
         for (; b != 3; ++b) {
-          if ((v1[a]-v2[b]).squaredNorm() < dist_sq)
+          if (Diff::match_position (v1[a], v2[b], tolerance))
             break;
 
         }
@@ -123,7 +139,7 @@ void run ()
       for (size_t a = 0; a != 4; ++a) {
         size_t b = 0;
         for (; b != 4; ++b) {
-          if ((v1[a]-v2[b]).squaredNorm() < dist_sq)
+          if (Diff::match_position (v1[a], v2[b], tolerance))
             break;
 
         }
