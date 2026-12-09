@@ -194,6 +194,7 @@ namespace MR
               Eigen::Vector3d voxel_pos ((default_type)image.index(0), (default_type)image.index(1), (default_type)image.index(2));
               Eigen::Vector3d scanner_pos = transform.voxel2scanner * voxel_pos;
               default_type val = image.value();
+              m000 += val;
 
               default_type xc = scanner_pos[0] - centre[0];
               default_type yc = scanner_pos[1] - centre[1];
