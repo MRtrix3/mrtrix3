@@ -233,7 +233,8 @@ namespace MR
       + Option ("rigid_init_rotation", "initialise the rotation "
                                 "Valid choices are: \n"
                                 "search (search for the best rotation using mean squared residuals), \n" // TODO CC
-                                "moments (rotation based on directions of intensity variance with respect to centre of mass), \n"
+                                "moments (rotation based on directions of intensity variance with respect to centre of mass; "
+                                "experimental and not recommended, as this estimate of rotation may not be sufficiently accurate), \n"
                                 "none (default).") // TODO  This can be combined with rigid_init_translation.
         + Argument ("type").type_choice (initialisation_rotation_choices)
 
@@ -300,7 +301,8 @@ namespace MR
       + Option ("affine_init_rotation", "initialise the rotation "
                                 "Valid choices are: \n"
                                 "search (search for the best rotation using mean squared residuals), \n"
-                                "moments (rotation based on directions of intensity variance with respect to centre of mass), \n"
+                                "moments (rotation based on directions of intensity variance with respect to centre of mass; "
+                                "experimental and not recommended, as this estimate of rotation may not be sufficiently accurate), \n"
                                 "none (Default: none).") // TODO  This can be combined with affine_init_translation.
         + Argument ("type").type_choice (initialisation_rotation_choices)
 

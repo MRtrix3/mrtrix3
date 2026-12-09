@@ -58,7 +58,7 @@ Rigid registration options
 
 -  **-rigid_init_rotation type** initialise the rotation Valid choices are:  |br|
    search (search for the best rotation using mean squared residuals),  |br|
-   moments (rotation based on directions of intensity variance with respect to centre of mass),  |br|
+   moments (rotation based on directions of intensity variance with respect to centre of mass; experimental and not recommended, as this estimate of rotation may not be sufficiently accurate),  |br|
    none (default).
 
 -  **-rigid_init_matrix file** initialise either the rigid, affine, or syn registration with the supplied rigid transformation (as a 4x4 matrix in scanner coordinates). Note that this overrides rigid_init_translation and rigid_init_rotation initialisation 
@@ -91,7 +91,7 @@ Affine registration options
 
 -  **-affine_init_rotation type** initialise the rotation Valid choices are:  |br|
    search (search for the best rotation using mean squared residuals),  |br|
-   moments (rotation based on directions of intensity variance with respect to centre of mass),  |br|
+   moments (rotation based on directions of intensity variance with respect to centre of mass; experimental and not recommended, as this estimate of rotation may not be sufficiently accurate),  |br|
    none (Default: none).
 
 -  **-affine_init_matrix file** initialise either the affine, or syn registration with the supplied affine transformation (as a 4x4 matrix in scanner coordinates). Note that this overrides affine_init_translation and affine_init_rotation initialisation 
