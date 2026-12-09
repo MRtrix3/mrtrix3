@@ -34,6 +34,12 @@ namespace MR {
                 print (output_fields),
                 cnum (0)
             {
+              if (start + 16 > end) {
+                DEBUG ("Siemens CSA entry too small to contain a CSA2 header; ignoring");
+                num = 0;
+                next = end;
+                return;
+              }
               if (strncmp ("SV10", (const char*) start, 4)) {
                 DEBUG ("Siemens CSA entry does not start with \"SV10\"; ignoring");
                 num = 0;
@@ -55,7 +61,7 @@ namespace MR {
               if (cnum >= num)
                 return false;
               start = next;
-              if (start >= end + 84)
+              if (start + 84 > end)
                 return false;
               strncpy (name, (const char*) start, 64);
               Raw::fetch_LE<uint32_t> (start+64); // vm
@@ -72,8 +78,10 @@ namespace MR {
                 return false;
 
               for (uint32_t m = 0; m < nitems; m++) {
+                if (next + 4 > end)
+                  return false;
                 uint32_t length = Raw::fetch_LE<uint32_t> (next);
-                size_t size = 16 + 4*((length+3)/4);
+                size_t size = 16 + 4*((size_t(length)+3)/4);
                 if (next + size > end)
                   return false;
                 if (print)
