@@ -254,6 +254,14 @@ namespace MR
           init_rotation_type = type;
         }
 
+        Transform::Init::InitType get_init_translation_type () const {
+          return init_translation_type;
+        }
+
+        Transform::Init::InitType get_init_rotation_type () const {
+          return init_rotation_type;
+        }
+
         void use_robust_estimate (bool use) {
           robust_estimate = use;
         }
