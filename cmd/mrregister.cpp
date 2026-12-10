@@ -14,6 +14,8 @@
  * For more details, see http://www.mrtrix.org/.
  */
 
+#include <memory>
+
 #include "command.h"
 #include "image.h"
 #include "image_helpers.h"
@@ -67,7 +69,9 @@ void usage ()
         "Warps can be saved as two deformation fields that map directly between image1->image2 and image2->image1, or if using -nl_warp_full as a single 5D file "
         "that stores all 4 warps image1->mid->image2, and image2->mid->image1. The 5D warp format stores x,y,z deformations in the 4th dimension, and uses the 5th dimension "
         "to index the 4 warps. The affine transforms estimated (to midway space) are also stored as comments in the image header. The 5D warp file can be used to reinitialise "
-        "subsequent registrations, in addition to transforming images to midway space (e.g. for intra-subject alignment in a 2-time-point longitudinal analysis).";
+        "subsequent registrations, in addition to transforming images to midway space (e.g. for intra-subject alignment in a 2-time-point longitudinal analysis)."
+
+      + Registration::linear_robust_estimator_description;
 
   REFERENCES
   + "* If FOD registration is being performed:\n"
@@ -388,8 +392,14 @@ void run () {
 
   opt = get_options ("rigid_init_rotation");
   if (opt.size()) {
+    if (init_rigid_matrix_set)
+      throw Exception ("options -rigid_init_matrix and -rigid_init_rotation are mutually exclusive");
     Registration::set_init_rotation_model_from_option (rigid_registration, (int)opt[0][0]);
   }
+  if (rigid_registration.get_init_rotation_type() == Registration::Transform::Init::moments &&
+      rigid_registration.get_init_translation_type() != Registration::Transform::Init::mass)
+    throw Exception ("option -rigid_init_rotation moments also initialises the translation, using the images' centres of mass; "
+                     "it therefore cannot be combined with -rigid_init_translation geometric or none");
 
   opt = get_options ("rigid_scale");
   if (opt.size ()) {
@@ -431,19 +441,19 @@ void run () {
     throw Exception ("TODO: cross correlation metric not yet implemented");
 
   opt = get_options ("rigid_metric.diff.estimator");
-  Registration::LinearRobustMetricEstimatorType rigid_estimator = Registration::None;
+  std::unique_ptr<Registration::LinearRobustMetricEstimatorType> robust_rigid_estimator;
   if (opt.size()) {
     if (rigid_metric != Registration::Diff)
       throw Exception ("rigid_metric.diff.estimator set but cost function is not diff.");
     switch ((int)opt[0][0]) {
       case 0:
-        rigid_estimator = Registration::L1;
+        robust_rigid_estimator.reset(new Registration::LinearRobustMetricEstimatorType(Registration::L1));
         break;
       case 1:
-        rigid_estimator = Registration::L2;
+        robust_rigid_estimator.reset(new Registration::LinearRobustMetricEstimatorType(Registration::L2));
         break;
       case 2:
-        rigid_estimator = Registration::LP;
+        robust_rigid_estimator.reset(new Registration::LinearRobustMetricEstimatorType(Registration::LP));
         break;
       default:
         break;
@@ -533,6 +543,9 @@ void run () {
   if (opt.size()) {
     if (init_affine_matrix_set)
       throw Exception ("options -affine_init_matrix and -affine_init_translation are mutually exclusive");
+    if (do_rigid)
+      throw Exception ("you cannot use -affine_init_translation since a rigid registration is being performed "
+                       "(the affine registration is initialised from its result)");
     Registration::set_init_translation_model_from_option (affine_registration, (int)opt[0][0]);
   }
 
@@ -540,8 +553,15 @@ void run () {
   if (opt.size()) {
     if (init_affine_matrix_set)
       throw Exception ("options -affine_init_matrix and -affine_init_rotation are mutually exclusive");
+    if (do_rigid)
+      throw Exception ("you cannot use -affine_init_rotation since a rigid registration is being performed "
+                       "(the affine registration is initialised from its result)");
     Registration::set_init_rotation_model_from_option (affine_registration, (int)opt[0][0]);
   }
+  if (affine_registration.get_init_rotation_type() == Registration::Transform::Init::moments &&
+      affine_registration.get_init_translation_type() != Registration::Transform::Init::mass)
+    throw Exception ("option -affine_init_rotation moments also initialises the translation, using the images' centres of mass; "
+                     "it therefore cannot be combined with -affine_init_translation geometric or none");
 
   opt = get_options ("affine_scale");
   if (opt.size ()) {
@@ -576,19 +596,19 @@ void run () {
     throw Exception ("TODO cross correlation metric not yet implemented");
 
   opt = get_options ("affine_metric.diff.estimator");
-  Registration::LinearRobustMetricEstimatorType affine_estimator = Registration::None;
+  std::unique_ptr<Registration::LinearRobustMetricEstimatorType> robust_affine_estimator;
   if (opt.size()) {
     if (affine_metric != Registration::Diff)
       throw Exception ("affine_metric.diff.estimator set but cost function is not diff.");
     switch ((int)opt[0][0]) {
       case 0:
-        affine_estimator = Registration::L1;
+        robust_affine_estimator.reset(new Registration::LinearRobustMetricEstimatorType(Registration::L1));
         break;
       case 1:
-        affine_estimator = Registration::L2;
+        robust_affine_estimator.reset(new Registration::LinearRobustMetricEstimatorType(Registration::L2));
         break;
       case 2:
-        affine_estimator = Registration::LP;
+        robust_affine_estimator.reset(new Registration::LinearRobustMetricEstimatorType(Registration::LP));
         break;
       default:
         break;
@@ -844,18 +864,18 @@ void run () {
         rigid_registration.set_directions (directions_cartesian);
       // if (rigid_metric == Registration::NCC) // TODO
       if (rigid_metric == Registration::Diff) {
-        if (rigid_estimator == Registration::None) {
+        if (robust_rigid_estimator == nullptr) {
           Registration::Metric::MeanSquared4D<Image<value_type>, Image<value_type>> metric;
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
-        } else if (rigid_estimator == Registration::L1) {
+        } else if (*robust_rigid_estimator == Registration::L1) {
           Registration::Metric::L1 estimator;
           Registration::Metric::DifferenceRobust4D<Image<value_type>, Image<value_type>, Registration::Metric::L1> metric (images1, images2, estimator);
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
-        } else if (rigid_estimator == Registration::L2) {
+        } else if (*robust_rigid_estimator == Registration::L2) {
           Registration::Metric::L2 estimator;
           Registration::Metric::DifferenceRobust4D<Image<value_type>, Image<value_type>, Registration::Metric::L2> metric (images1, images2, estimator);
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
-        } else if (rigid_estimator == Registration::LP) {
+        } else if (*robust_rigid_estimator == Registration::LP) {
           Registration::Metric::LP estimator;
           Registration::Metric::DifferenceRobust4D<Image<value_type>, Image<value_type>, Registration::Metric::LP> metric (images1, images2, estimator);
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
@@ -869,18 +889,18 @@ void run () {
         rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
       }
       else if (rigid_metric == Registration::Diff) {
-        if (rigid_estimator == Registration::None) {
+        if (robust_rigid_estimator == nullptr) {
           Registration::Metric::MeanSquared metric;
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
-        } else if (rigid_estimator == Registration::L1) {
+        } else if (*robust_rigid_estimator == Registration::L1) {
           Registration::Metric::L1 estimator;
           Registration::Metric::DifferenceRobust<Registration::Metric::L1> metric(estimator);
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
-        } else if (rigid_estimator == Registration::L2) {
+        } else if (*robust_rigid_estimator == Registration::L2) {
           Registration::Metric::L2 estimator;
           Registration::Metric::DifferenceRobust<Registration::Metric::L2> metric(estimator);
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
-        } else if (rigid_estimator == Registration::LP) {
+        } else if (*robust_rigid_estimator == Registration::LP) {
           Registration::Metric::LP estimator;
           Registration::Metric::DifferenceRobust<Registration::Metric::LP> metric(estimator);
           rigid_registration.run_masked (metric, rigid, images1, images2, im1_mask, im2_mask);
@@ -913,18 +933,18 @@ void run () {
         affine_registration.set_directions (directions_cartesian);
       // if (affine_metric == Registration::NCC) // TODO
       if (affine_metric == Registration::Diff) {
-        if (affine_estimator == Registration::None) {
+        if (robust_affine_estimator == nullptr) {
           Registration::Metric::MeanSquared4D<Image<value_type>, Image<value_type>> metric;
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
-        } else if (affine_estimator == Registration::L1) {
+        } else if (*robust_affine_estimator == Registration::L1) {
           Registration::Metric::L1 estimator;
           Registration::Metric::DifferenceRobust4D<Image<value_type>, Image<value_type>, Registration::Metric::L1> metric (images1, images2, estimator);
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
-        } else if (affine_estimator == Registration::L2) {
+        } else if (*robust_affine_estimator == Registration::L2) {
           Registration::Metric::L2 estimator;
           Registration::Metric::DifferenceRobust4D<Image<value_type>, Image<value_type>, Registration::Metric::L2> metric (images1, images2, estimator);
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
-        } else if (affine_estimator == Registration::LP) {
+        } else if (*robust_affine_estimator == Registration::LP) {
           Registration::Metric::LP estimator;
           Registration::Metric::DifferenceRobust4D<Image<value_type>, Image<value_type>, Registration::Metric::LP> metric (images1, images2, estimator);
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
@@ -938,18 +958,18 @@ void run () {
         affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
       }
       else if (affine_metric == Registration::Diff) {
-        if (affine_estimator == Registration::None) {
+        if (robust_affine_estimator == nullptr) {
           Registration::Metric::MeanSquared metric;
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
-        } else if (affine_estimator == Registration::L1) {
+        } else if (*robust_affine_estimator == Registration::L1) {
           Registration::Metric::L1 estimator;
           Registration::Metric::DifferenceRobust<Registration::Metric::L1> metric(estimator);
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
-        } else if (affine_estimator == Registration::L2) {
+        } else if (*robust_affine_estimator == Registration::L2) {
           Registration::Metric::L2 estimator;
           Registration::Metric::DifferenceRobust<Registration::Metric::L2> metric(estimator);
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);
-        } else if (affine_estimator == Registration::LP) {
+        } else if (*robust_affine_estimator == Registration::LP) {
           Registration::Metric::LP estimator;
           Registration::Metric::DifferenceRobust<Registration::Metric::LP> metric(estimator);
           affine_registration.run_masked (metric, affine, images1, images2, im1_mask, im2_mask);

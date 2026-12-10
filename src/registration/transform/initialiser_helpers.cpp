@@ -194,6 +194,7 @@ namespace MR
               Eigen::Vector3d voxel_pos ((default_type)image.index(0), (default_type)image.index(1), (default_type)image.index(2));
               Eigen::Vector3d scanner_pos = transform.voxel2scanner * voxel_pos;
               default_type val = image.value();
+              m000 += val;
 
               default_type xc = scanner_pos[0] - centre[0];
               default_type yc = scanner_pos[1] - centre[1];
@@ -505,6 +506,8 @@ namespace MR
             im1_covariance_matrix(2, 0) = im1_covariance_matrix(0, 2);
             im1_covariance_matrix(2, 1) = im1_covariance_matrix(1, 2);
             im1_covariance_matrix(2, 2) = mu[5] / m[0];
+            const Eigen::Vector3d im1_offset = im1_centre_of_mass - im1_centre;
+            im1_covariance_matrix -= im1_offset * im1_offset.transpose();
 
             get_geometric_centre (image_2, im2_centre);
             m.setZero();
@@ -520,7 +523,10 @@ namespace MR
             im2_covariance_matrix(2, 0) = im2_covariance_matrix(0, 2);
             im2_covariance_matrix(2, 1) = im2_covariance_matrix(1, 2);
             im2_covariance_matrix(2, 2) = mu[5] / m[0];
-            return (get_sorted_eigen_vecs_vals (im2_covariance_matrix, im2_evec, im2_eval) and
+            const Eigen::Vector3d im2_offset = im2_centre_of_mass - im2_centre;
+            im2_covariance_matrix -= im2_offset * im2_offset.transpose();
+
+            return (get_sorted_eigen_vecs_vals (im2_covariance_matrix, im2_evec, im2_eval) &&
                   get_sorted_eigen_vecs_vals (im1_covariance_matrix, im1_evec, im1_eval));
         }
 
