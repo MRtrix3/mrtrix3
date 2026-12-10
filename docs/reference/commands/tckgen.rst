@@ -103,7 +103,7 @@ Tractography seeding options and parameters
 
 -  **-seed_unidirectional** track from the seed point in one direction only (default is to track in both directions).
 
--  **-seed_direction dir** specify a seeding direction for the tracking (this should be supplied as a vector of 3 comma-separated values.
+-  **-seed_direction dir** specify a seeding direction for the tracking (this should be supplied as a vector of 3 comma-separated values).
 
 -  **-output_seeds path** output the seed location of all successful streamlines to a file
 
