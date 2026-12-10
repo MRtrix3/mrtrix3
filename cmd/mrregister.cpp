@@ -392,8 +392,14 @@ void run () {
 
   opt = get_options ("rigid_init_rotation");
   if (opt.size()) {
+    if (init_rigid_matrix_set)
+      throw Exception ("options -rigid_init_matrix and -rigid_init_rotation are mutually exclusive");
     Registration::set_init_rotation_model_from_option (rigid_registration, (int)opt[0][0]);
   }
+  if (rigid_registration.get_init_rotation_type() == Registration::Transform::Init::moments &&
+      rigid_registration.get_init_translation_type() != Registration::Transform::Init::mass)
+    throw Exception ("option -rigid_init_rotation moments also initialises the translation, using the images' centres of mass; "
+                     "it therefore cannot be combined with -rigid_init_translation geometric or none");
 
   opt = get_options ("rigid_scale");
   if (opt.size ()) {
@@ -537,6 +543,9 @@ void run () {
   if (opt.size()) {
     if (init_affine_matrix_set)
       throw Exception ("options -affine_init_matrix and -affine_init_translation are mutually exclusive");
+    if (do_rigid)
+      throw Exception ("you cannot use -affine_init_translation since a rigid registration is being performed "
+                       "(the affine registration is initialised from its result)");
     Registration::set_init_translation_model_from_option (affine_registration, (int)opt[0][0]);
   }
 
@@ -544,8 +553,15 @@ void run () {
   if (opt.size()) {
     if (init_affine_matrix_set)
       throw Exception ("options -affine_init_matrix and -affine_init_rotation are mutually exclusive");
+    if (do_rigid)
+      throw Exception ("you cannot use -affine_init_rotation since a rigid registration is being performed "
+                       "(the affine registration is initialised from its result)");
     Registration::set_init_rotation_model_from_option (affine_registration, (int)opt[0][0]);
   }
+  if (affine_registration.get_init_rotation_type() == Registration::Transform::Init::moments &&
+      affine_registration.get_init_translation_type() != Registration::Transform::Init::mass)
+    throw Exception ("option -affine_init_rotation moments also initialises the translation, using the images' centres of mass; "
+                     "it therefore cannot be combined with -affine_init_translation geometric or none");
 
   opt = get_options ("affine_scale");
   if (opt.size ()) {
