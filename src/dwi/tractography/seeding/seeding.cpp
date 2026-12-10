@@ -100,7 +100,7 @@ namespace MR
                                       "track in both directions).")
 
       + Option ("seed_direction","specify a seeding direction for the tracking (this should be "
-                                 "supplied as a vector of 3 comma-separated values.")
+                                 "supplied as a vector of 3 comma-separated values).")
         + Argument ("dir").type_sequence_float()
 
       + Option ("output_seeds", "output the seed location of all successful streamlines to a file")
