@@ -27,6 +27,7 @@
 #include "file/ofstream.h"
 #include "dwi/gradient.h"
 #include "metadata/phase_encoding.h"
+#include "metadata/slice_encoding.h"
 
 
 using namespace MR;
@@ -234,17 +235,59 @@ void usage ()
 
 
 
+// For each of the three spatial axes of the output image,
+//   the spatial axis of the input image that it corresponds to,
+//   or -1 if it does not correspond to any.
+// An input spatial axis that is omitted from the output image
+//   (permitted only if it is of unit size)
+//   is matched to an output spatial axis of unit size
+//   that is either inserted via -axes (index -1) or implicit (fewer than three output axes).
+vector<int> spatial_axis_sources (const vector<int>& axes)
+{
+  vector<int> sources (3, -1);
+  vector<bool> used (3, false);
+  for (size_t axis = 0; axis != std::min (axes.size(), size_t(3)); ++axis) {
+    if (axes[axis] >= 0 && axes[axis] < 3 && !used[axes[axis]]) {
+      sources[axis] = axes[axis];
+      used[axes[axis]] = true;
+    }
+  }
+  vector<int> omitted;
+  for (int in_axis = 0; in_axis != 3; ++in_axis) {
+    if (std::find (axes.begin(), axes.end(), in_axis) == axes.end())
+      omitted.push_back (in_axis);
+  }
+  auto omitted_it = omitted.begin();
+  for (size_t axis = 0; axis != 3 && omitted_it != omitted.end(); ++axis) {
+    if (axis >= axes.size() || axes[axis] < 0)
+      sources[axis] = *omitted_it++;
+  }
+  return sources;
+}
+
+
+
 void permute_DW_scheme (Header& H, const vector<int>& axes)
 {
   auto in = DWI::parse_DW_scheme (H);
   if (!in.rows())
     return;
 
-  Transform T (H);
+  const vector<int> sources = spatial_axis_sources (axes);
+  if (std::find (sources.begin(), sources.end(), -1) != sources.end()) {
+    WARN ("Diffusion gradient table omitted from output image header:"
+          " spatial axes of input image are not retained as spatial axes by -axes option");
+    DWI::clear_DW_scheme (H);
+    return;
+  }
+
   Eigen::Matrix3d permute = Eigen::Matrix3d::Zero();
   for (size_t axis = 0; axis != 3; ++axis)
-    permute(axes[axis], axis) = 1.0;
-  const Eigen::Matrix3d R = T.scanner2voxel.rotation() * permute * T.voxel2scanner.rotation();
+    permute(sources[axis], axis) = 1.0;
+  // Rotation taken from the header transform rather than from Transform (H),
+  //   as the voxel size of an axis inserted via -axes is not yet defined (NaN)
+  const Eigen::Matrix3d rotation = H.transform().rotation();
+  const Eigen::Matrix3d R = rotation.transpose() * permute * rotation;
 
   Eigen::MatrixXd out (in.rows(), in.cols());
   out.block(0, 3, out.rows(), out.cols()-3) = in.block(0, 3, in.rows(), in.cols()-3); // Copy b-values (and anything else stored in dw_scheme)
@@ -262,14 +305,24 @@ void permute_PE_scheme (Header& H, const vector<int>& axes)
   if (!in.rows())
     return;
 
+  const vector<int> sources = spatial_axis_sources (axes);
   Eigen::Matrix3d permute = Eigen::Matrix3d::Zero();
-  for (size_t axis = 0; axis != 3; ++axis)
-    permute(axes[axis], axis) = 1.0;
+  for (size_t axis = 0; axis != 3; ++axis) {
+    if (sources[axis] >= 0)
+      permute(sources[axis], axis) = 1.0;
+  }
 
   Eigen::MatrixXd out (in.rows(), in.cols());
   out.block(0, 3, out.rows(), out.cols()-3) = in.block(0, 3, in.rows(), in.cols()-3); // Copy total readout times (and anything else stored in pe_scheme)
-  for (int row = 0; row != in.rows(); ++row)
+  for (int row = 0; row != in.rows(); ++row) {
     out.block<1,3>(row, 0) = in.block<1,3>(row, 0) * permute;
+    if (!out.block<1,3>(row, 0).any()) {
+      WARN ("Phase encoding information omitted from output image header:"
+            " phase encoding axis of input image is not retained as a spatial axis by -axes option");
+      Metadata::PhaseEncoding::clear_scheme (H.keyval());
+      return;
+    }
+  }
 
   Metadata::PhaseEncoding::set_scheme (H.keyval(), out);
 }
@@ -283,9 +336,22 @@ void permute_slice_direction (Header& H, const vector<int>& axes)
   auto slice_timing_it = H.keyval().find("SliceTiming");
   if (slice_encoding_it == H.keyval().end() && slice_timing_it == H.keyval().end())
     return;
+  const axis_vector_type orig_dir = slice_encoding_it == H.keyval().end() ?
+                                    axis_vector_type ({0, 0, 1}) :
+                                    Metadata::BIDS::axisid2vector(slice_encoding_it->second);
+  const vector<int> sources = spatial_axis_sources (axes);
+  axis_vector_type new_dir (0, 0, 0);
+  for (size_t axis = 0; axis != 3; ++axis) {
+    if (sources[axis] >= 0)
+      new_dir[axis] = orig_dir[sources[axis]];
+  }
+  if (!new_dir.any()) {
+    WARN ("Slice timing information omitted from output image header:"
+          " slice encoding axis of input image is not retained as a spatial axis by -axes option");
+    Metadata::SliceEncoding::clear (H.keyval());
+    return;
+  }
   if (slice_encoding_it == H.keyval().end()) {
-    const axis_vector_type orig_dir({0, 0, 1});
-    const axis_vector_type new_dir(orig_dir[axes[0]], orig_dir[axes[1]], orig_dir[axes[2]]);
     // Slice axis not moved by the permutation: implicit "k" remains valid
     if (new_dir == orig_dir)
       return;
@@ -295,8 +361,6 @@ void permute_slice_direction (Header& H, const vector<int>& axes)
          " in order to preserve validity of existing header field \"SliceTiming\"");
     return;
   }
-  const axis_vector_type orig_dir = Metadata::BIDS::axisid2vector(slice_encoding_it->second);
-  const axis_vector_type new_dir(orig_dir[axes[0]], orig_dir[axes[1]], orig_dir[axes[2]]);
   slice_encoding_it->second = Metadata::BIDS::vector2axisid(new_dir);
 }
 
