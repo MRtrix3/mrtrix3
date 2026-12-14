@@ -29,3 +29,4 @@ rm -f tmptissues*.png && mrconvert dwi2fod/msmt/tissues.mif tmprgb[].png && test
 mrconvert mrconvert/pngrgb[].png - | testing_diff_image - $(mrconvert dwi2fod/msmt/tissues.mif -vox 1,1,1 - | mrtransform - -replace identity.txt - | mrcalc - 255 -mult -round 255 -min -)
 mrconvert mrconvert/in.mif -set_property SliceTiming 0,0.1,0.2,0.3,0.4 -axes 0,2,1 tmpslice.mif -force && test "$(mrinfo tmpslice.mif -property SliceEncodingDirection)" = "j" && test "$(mrinfo tmpslice.mif -property SliceTiming)" = "0,0.1,0.2,0.3,0.4"
 mrconvert mrconvert/in.mif -set_property SliceEncodingDirection k- -axes 2,0,1 tmpslice.mif -force && test "$(mrinfo tmpslice.mif -property SliceEncodingDirection)" = "i-"
+mrconvert dwi.mif -coord 3 0 -axes 1,0,2 -set_property SliceTiming 0,0.1 tmpslice.mif -force && test -z "$(mrinfo tmpslice.mif -property SliceEncodingDirection)" && test "$(mrinfo tmpslice.mif -property SliceTiming)" = "0,0.1"
