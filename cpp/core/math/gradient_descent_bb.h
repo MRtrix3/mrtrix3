@@ -17,8 +17,10 @@
 #pragma once
 
 #include "math/check_gradient.h"
+#include "math/gradient_descent.h"
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
 
@@ -58,6 +60,7 @@ public:
         g3(func.size()),
         nfeval(0),
         niter(0),
+        reason(GDTerminationReason::max_iterations),
         verbose(verbose),
         delim(",") {}
 
@@ -67,9 +70,20 @@ public:
   value_type step_size() const { return dt; }
   value_type gradient_norm() const { return normg; }
   int function_evaluations() const { return nfeval; }
+  GDTerminationReason termination_reason() const { return reason; }
+
+  //! the update functor instance actually driving this run, as distinct from the
+  //! caller's own instance passed into the constructor: UpdateFunctor is stored (and
+  //! therefore mutated) by value, so a caller wanting to inspect functor state that
+  //! accumulates across iterations (e.g. a convergence check) must read it from here.
+  const UpdateFunctor &update_functor() const { return update_func; }
 
   void be_verbose(bool v) { verbose = v; }
   void precondition(const Eigen::Matrix<value_type, Eigen::Dynamic, 1> &weights) { preconditioner_weights = weights; }
+
+  //! Register a functor invoked once after every accepted iteration, once the
+  //! updated state (state(), gradient(), step_size()) is available for inspection.
+  void set_iteration_callback(std::function<void()> callback) { iteration_callback = std::move(callback); }
 
   void run(const size_t max_iterations = 1000,
            const value_type grad_tolerance = 1e-6,
@@ -100,15 +114,18 @@ public:
       if (normg < gradient_tolerance) {
         if (verbose)
           CONSOLE("normg (" + str(normg) + ") < gradient tolerance (" + str(gradient_tolerance) + ")");
+        reason = GDTerminationReason::gradient_tolerance;
         return;
       }
 
       if (!retval) {
         if (verbose)
           CONSOLE("unchanged parameters");
+        reason = GDTerminationReason::update_rejected;
         return;
       }
     }
+    reason = GDTerminationReason::max_iterations;
   }
 
   void init() {
@@ -173,6 +190,8 @@ public:
       CONSOLE("            f = " + str(f) + ", |g| = " + str(normg) + ", step = " + str(dt) + ":");
       CONSOLE("            x = [ " + str(x2.transpose()) + "]");
     }
+    if (iteration_callback)
+      iteration_callback();
   }
 
   bool iterate() {
@@ -202,6 +221,8 @@ public:
       log_os << std::endl;
     }
     compute_normg_and_step();
+    if (iteration_callback)
+      iteration_callback();
     return true;
   }
 
@@ -212,6 +233,8 @@ protected:
   value_type f, dt, normg;
   size_t nfeval;
   size_t niter;
+  GDTerminationReason reason;
+  std::function<void()> iteration_callback;
   bool verbose;
   std::string delim;
 

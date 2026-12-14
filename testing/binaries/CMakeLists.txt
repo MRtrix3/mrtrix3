@@ -461,6 +461,7 @@ add_bash_binary_test(mrmetric/diff_voxel)
 add_bash_binary_test(mrmetric/overlap)
 
 add_bash_binary_test(mrregister/affine_midway)
+add_bash_binary_test(mrregister/diagnostics_stats)
 add_bash_binary_test(mrregister/multicontrast_affine NO_FILESYSTEM_LOCK)
 add_bash_binary_test(mrregister/multicontrast_affine_weights NO_FILESYSTEM_LOCK)
 add_bash_binary_test(mrregister/multicontrast_rigidaffine_fod)
