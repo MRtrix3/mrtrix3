@@ -95,6 +95,48 @@ namespace MR
           out.write (reinterpret_cast<char*> (&value), sizeof (ValueType));
         }
 
+      // Discard up to "length" bytes of input in chunks of bounded size,
+      //   such that memory use is independent of length fields read from file
+      template <class Input>
+        inline void skip (Input& in, int64_t length)
+        {
+          char buffer[4096];
+          while (length > 0 && !in.eof()) {
+            const int64_t chunk = std::min (length, int64_t (sizeof (buffer)));
+            in.read (buffer, chunk);
+            length -= chunk;
+          }
+        }
+
+      // Read a field of up to "length" bytes, and append a NUL character;
+      //   memory use is bounded by the data actually present in the file
+      template <class Input>
+        inline std::string read_string (Input& in, int64_t length)
+        {
+          std::string result;
+          char buffer[4096];
+          while (length > 0 && !in.eof()) {
+            const int64_t chunk = std::min (length, int64_t (sizeof (buffer)));
+            memset (buffer, 0x00, chunk);
+            in.read (buffer, chunk);
+            result.append (buffer, chunk);
+            length -= chunk;
+          }
+          result.push_back ('\0');
+          return result;
+        }
+
+      template <class Output>
+        inline void write_zeros (Output& out, int64_t length)
+        {
+          const char zeros[4096] = { };
+          while (length > 0) {
+            const int64_t chunk = std::min (length, int64_t (sizeof (zeros)));
+            out.write (zeros, chunk);
+            length -= chunk;
+          }
+        }
+
 
 
       inline bool check (Header& H, size_t num_axes)
@@ -269,21 +311,23 @@ namespace MR
           // TODO These may well be shared with the FreeSurfer surface file formats
 
 
-          auto read_matrix = [] (Input& in)
+          auto read_matrix = [&] (Input& in)
           {
-            char buffer[MGH_MATRIX_STRLEN];
-            in.read (buffer, MGH_MATRIX_STRLEN);
+            std::string buffer(MGH_MATRIX_STRLEN + 1, '\0');
+            in.read(&buffer[0], MGH_MATRIX_STRLEN);
             // There's also a string before the 16 floating-point values, the FreeSurfer code
             //   discards it immediately
-            char ch[100];
+            std::string ch;
             Eigen::Matrix<default_type, 4, 4> M;
-            sscanf (buffer, "%s %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf",
-                    ch,
-                    &M(0,0), &M(0,1), &M(0,2), &M(0,3),
-                    &M(1,0), &M(1,1), &M(1,2), &M(1,3),
-                    &M(2,0), &M(2,1), &M(2,2), &M(2,3),
-                    &M(3,0), &M(3,1), &M(3,2), &M(3,3));
-            return M;
+            // The text is padded with NUL characters to the full field width;
+            //   parse only up to the first of these
+            std::istringstream iss(buffer.c_str());
+            if (iss >> ch >> M(0, 0) >> M(0, 1) >> M(0, 2) >> M(0, 3) >>
+                             M(1, 0) >> M(1, 1) >> M(1, 2) >> M(1, 3) >>
+                             M(2, 0) >> M(2, 1) >> M(2, 2) >> M(2, 3) >>
+                             M(3, 0) >> M(3, 1) >> M(3, 2) >> M(3, 3))
+              return M;
+            throw Exception ("Error parsing matrix data from MGH file \"" + H.name() + "\"");
           };
 
 
@@ -316,6 +360,7 @@ namespace MR
                 frame.slice_dir[i] = fetch<float32> (in);
               frame.label = fetch<int32_t> (in);
               in.read (frame.name, MGH_STRLEN);
+              frame.name[MGH_STRLEN - 1] = '\0';
               frame.dof = fetch<int32_t> (in);
               // Single matrix is read here; use the same function as that for importing MGH_TAG_AUTO_ALIGN
               fetch<int32_t> (in); // Skip the tag ID absorbed by znzTAGreadStart()
@@ -377,11 +422,7 @@ namespace MR
             // Test to see if the correct amount of data has been read
             //   (the expected length of the field is reported as part of the tag)
             const int64_t fend = in.tellg();
-            const int64_t empty_space_len = len - (fend - fstart);
-            if (empty_space_len > 0) {
-              VLA(buffer, char, empty_space_len);
-              in.read (buffer, empty_space_len);
-            }
+            skip (in, len - (fend - fstart));
 
             return table;
           };
@@ -394,14 +435,14 @@ namespace MR
               throw Exception ("Error reading colour table from file \"" + H.name() + "\": No entries");
             std::string table;
             const int32_t filename_length = fetch<int32_t> (in);
-            std::string filename (filename_length, '\0');
-            in.read (const_cast<char*> (filename.data()), filename_length);
+            if (filename_length < 0)
+              throw Exception ("Error reading colour table from file \"" + H.name() + "\": Negative file name length");
+            skip (in, filename_length);
             for (int32_t structure = 0; structure != nentries; ++structure) {
               const int32_t structurename_length = fetch<int32_t> (in);
               if (structurename_length < 0)
                 throw Exception ("Error reading colour table from file \"" + H.name() + "\": Negative structure name length");
-              std::string structurename (structurename_length, '\0');
-              in.read (const_cast<char*> (structurename.data()), structurename_length);
+              std::string structurename = read_string (in, structurename_length);
               while (structurename.size() && !structurename.back())
                 structurename.pop_back();
               const int32_t r = fetch<int32_t> (in);
@@ -423,8 +464,9 @@ namespace MR
               throw Exception ("Error reading colour table from file \"" + H.name() + "\": No entries");
             vector<std::string> table;
             const int32_t filename_length = fetch<int32_t> (in);
-            std::string filename (filename_length, '\0');
-            in.read (const_cast<char*> (filename.data()), filename_length);
+            if (filename_length < 0)
+              throw Exception ("Error reading colour table from file \"" + H.name() + "\": Negative file name length");
+            skip (in, filename_length);
             const int32_t num_entries_to_read = fetch<int32_t> (in);
             for (int32_t i = 0; i != num_entries_to_read; ++i) {
               const int32_t structure = fetch<int32_t> (in);
@@ -437,8 +479,7 @@ namespace MR
               const int32_t structurename_length = fetch<int32_t> (in);
               if (structurename_length < 0)
                 throw Exception ("Error reading colour table from file \"" + H.name() + "\": Negative structure name length");
-              std::string structurename (structurename_length, '\0');
-              in.read (const_cast<char*> (structurename.data()), structurename_length);
+              std::string structurename = read_string (in, structurename_length);
               while (structurename.size() && !structurename.back())
                 structurename.pop_back();
               const int32_t r = fetch<int32_t> (in);
@@ -483,7 +524,8 @@ namespace MR
                 throw Exception ("Invalid tag (" + str(id) + ") in MGH format \"other data\"");
               else
                 size = fetch<int64_t> (in);
-              std::string content (size+1, '\0');
+              if (size < 0)
+                throw Exception ("Invalid length (" + str(size) + ") of tag " + str(id) + " in MGH format \"other data\" of image \"" + H.name() + "\"");
               switch (id) {
                 case MGH_TAG_MRI_FRAME:
                   H.keyval()[tag_ID_to_string(id)] = read_mri_frame (in, size);
@@ -503,14 +545,12 @@ namespace MR
                   break;
                 case MGH_TAG_OLD_MGH_XFORM:
                 case MGH_TAG_MGH_XFORM:
-                  in.read (const_cast<char*> (content.data()), size);
-                  H.keyval()[tag_ID_to_string(id)] = content;
+                  H.keyval()[tag_ID_to_string(id)] = read_string (in, size);
                   // Don't care whether or not we can actually access this file...
                   break;
                 case MGH_TAG_CMDLINE:
-                  in.read (const_cast<char*> (content.data()), size);
                   // Should only appear one line at a time
-                  add_line (H.keyval()["command_history"], content);
+                  add_line (H.keyval()["command_history"], read_string (in, size));
                   break;
                 case MGH_TAG_AUTO_ALIGN:
                   {
@@ -522,8 +562,7 @@ namespace MR
                   }
                   break;
                 case MGH_TAG_PEDIR:
-                  in.read (const_cast<char*> (content.data()), size);
-                  H.keyval()[tag_ID_to_string(id)] = content;
+                  H.keyval()[tag_ID_to_string(id)] = read_string (in, size);
                   break;
                 case MGH_TAG_FIELDSTRENGTH: {
                     // This field is written with TAGwrite() rather than znzwriteFloat()
@@ -539,7 +578,7 @@ namespace MR
                   }
                   break;
                 default: // FreeSurfer doesn't actually perform any import of any other fields
-                  in.read (const_cast<char*> (content.data()), size);
+                  skip (in, size);
                   break;
               }
             } while (!in.eof());
@@ -688,6 +727,10 @@ namespace MR
               for (size_t i = 0; i != 3; ++i)
                 frame.slice_dir[i] = to<float32> (entries[15+i]);
               frame.label = to<int32_t> (entries[18]);
+              if (entries[19].size() >= MGH_STRLEN) {
+                WARN ("Error writing MRI frame data to output image (frame name of " + str(entries[19].size()) + " characters exceeds maximum of " + str(MGH_STRLEN - 1) + "); omitting information from output image");
+                return;
+              }
               strcpy (frame.name, entries[19].c_str());
               frame.dof = to<int32_t> (entries[20]);
 
@@ -722,27 +765,27 @@ namespace MR
                   WARN ("Error writing MRI frame data to output image (frame indicated as diffusion-augmented, but does not have sufficient data); omitting information from output image");
                   return;
                 }
-                frame.DX = to<float64> (entries[25]);
-                frame.DY = to<float64> (entries[26]);
-                frame.DZ = to<float64> (entries[27]);
-                frame.DR = to<float64> (entries[28]);
-                frame.DP = to<float64> (entries[29]);
-                frame.DS = to<float64> (entries[30]);
-                frame.bvalue = to<float64> (entries[31]);
-                frame.TM = to<float64> (entries[32]);
-                frame.diffusion_type = to<int64_t> (entries[33]);
-                frame.D1_ramp = to<int64_t> (entries[34]);
-                frame.D1_flat = to<int64_t> (entries[35]);
-                frame.D1_amp = to<float64> (entries[36]);
-                frame.D2_ramp = to<int64_t> (entries[37]);
-                frame.D2_flat = to<int64_t> (entries[38]);
-                frame.D2_amp = to<float64> (entries[39]);
-                frame.D3_ramp = to<int64_t> (entries[40]);
-                frame.D3_flat = to<int64_t> (entries[41]);
-                frame.D3_amp = to<float64> (entries[42]);
-                frame.D4_ramp = to<int64_t> (entries[43]);
-                frame.D4_flat = to<int64_t> (entries[44]);
-                frame.D4_amp = to<float64> (entries[45]);
+                frame.DX = to<float64> (entries[24]);
+                frame.DY = to<float64> (entries[25]);
+                frame.DZ = to<float64> (entries[26]);
+                frame.DR = to<float64> (entries[27]);
+                frame.DP = to<float64> (entries[28]);
+                frame.DS = to<float64> (entries[29]);
+                frame.bvalue = to<float64> (entries[30]);
+                frame.TM = to<float64> (entries[31]);
+                frame.diffusion_type = to<int64_t> (entries[32]);
+                frame.D1_ramp = to<int64_t> (entries[33]);
+                frame.D1_flat = to<int64_t> (entries[34]);
+                frame.D1_amp = to<float64> (entries[35]);
+                frame.D2_ramp = to<int64_t> (entries[36]);
+                frame.D2_flat = to<int64_t> (entries[37]);
+                frame.D2_amp = to<float64> (entries[38]);
+                frame.D3_ramp = to<int64_t> (entries[39]);
+                frame.D3_flat = to<int64_t> (entries[40]);
+                frame.D3_amp = to<float64> (entries[41]);
+                frame.D4_ramp = to<int64_t> (entries[42]);
+                frame.D4_flat = to<int64_t> (entries[43]);
+                frame.D4_amp = to<float64> (entries[44]);
               }
             }
             // That's right: The size allocated is based on the size of a class, which
@@ -805,12 +848,7 @@ namespace MR
             }
 
             const int64_t fend = out.tellp();
-            const int64_t extra_space_len = len - (fend - fstart);
-            if (extra_space_len > 0) {
-              VLA(buffer, char, extra_space_len);
-              memset (buffer, 0x00, extra_space_len);
-              out.write (buffer, extra_space_len);
-            }
+            write_zeros (out, len - (fend - fstart));
           };
 
 
