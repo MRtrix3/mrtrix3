@@ -15,6 +15,7 @@
  */
 
 #include "connectome/enhance.h"
+#include "connectome/mat2vec.h"
 
 #include <array>
 #include <cmath>
@@ -25,6 +26,7 @@
 
 namespace {
 
+using MR::Connectome::Mat2Vec;
 using MR::Connectome::node_t;
 using MR::Connectome::Enhance::NBS;
 using MR::Math::Stats::matrix_type;
@@ -64,55 +66,44 @@ TEST(ConnectomeNBS, NegativeThresholdCountsCyclesByEdges) {
 TEST(ConnectomeNBS, DegenerateZeroAndSingleNodeConnectomes) {
   {
     const matrix_type in(0, 1);
-    matrix_type actual(0, 1);
-    matrix_type expected(0, 1);
+    matrix_type out(0, 1);
     NBS enhance(0, 1.0);
-    NBS legacy(0, 1.0);
-    legacy.initialise_legacy();
-    enhance(in.col(0), actual.col(0));
-    legacy.operator_legacy(in.col(0), static_cast<value_type>(1.0), expected.col(0));
-    EXPECT_EQ(actual.size(), 0);
-    EXPECT_EQ(expected.size(), 0);
+    enhance(in.col(0), out.col(0));
+    EXPECT_EQ(out.size(), 0);
   }
   {
     matrix_type in(1, 1);
     const matrix_type &read_only = in;
-    matrix_type actual(1, 1);
-    matrix_type expected(1, 1);
+    matrix_type out(1, 1);
     NBS enhance(1, 1.5);
-    NBS legacy(1, 1.5);
-    legacy.initialise_legacy();
 
     in(0, 0) = 1.5;
-    enhance(read_only.col(0), actual.col(0));
-    legacy.operator_legacy(read_only.col(0), static_cast<value_type>(1.5), expected.col(0));
-    EXPECT_EQ(actual(0, 0), 1);
-    EXPECT_EQ(expected(0, 0), 1);
+    enhance(read_only.col(0), out.col(0));
+    EXPECT_EQ(out(0, 0), 1);
 
     in(0, 0) = 1.0;
-    enhance(read_only.col(0), actual.col(0));
-    legacy.operator_legacy(read_only.col(0), static_cast<value_type>(1.5), expected.col(0));
-    EXPECT_EQ(actual(0, 0), 0);
-    EXPECT_EQ(expected(0, 0), 0);
+    enhance(read_only.col(0), out.col(0));
+    EXPECT_EQ(out(0, 0), 0);
 
     in(0, 0) = std::numeric_limits<value_type>::quiet_NaN();
-    enhance(read_only.col(0), actual.col(0));
-    legacy.operator_legacy(read_only.col(0), static_cast<value_type>(1.5), expected.col(0));
-    EXPECT_EQ(actual(0, 0), 0);
-    EXPECT_EQ(expected(0, 0), 0);
+    enhance(read_only.col(0), out.col(0));
+    EXPECT_EQ(out(0, 0), 0);
   }
 }
 
-TEST(ConnectomeNBS, MatchesLegacyAcrossAllFourNodeGraphs) {
+TEST(ConnectomeNBS, ExhaustiveFourNodeGraphsMatchEdgeComponents) {
   constexpr node_t nodes = 4;
   constexpr Eigen::Index edges = 10;
   NBS enhance(nodes);
-  NBS legacy(nodes);
-  legacy.initialise_legacy();
+  const Mat2Vec packed(nodes);
+  std::array<uint32_t, 10> endpoints{};
+  for (node_t a = 0; a != nodes; ++a) {
+    for (node_t b = a; b != nodes; ++b)
+      endpoints[packed(a, b)] = (1U << a) | (1U << b);
+  }
 
   matrix_type input(edges, 1);
   matrix_type actual(edges, 1);
-  matrix_type expected(edges, 1);
   const value_type inf = std::numeric_limits<value_type>::infinity();
   const value_type nan = std::numeric_limits<value_type>::quiet_NaN();
 
@@ -127,8 +118,26 @@ TEST(ConnectomeNBS, MatchesLegacyAcrossAllFourNodeGraphs) {
       }
       const matrix_type &read_only = input;
       enhance(read_only.col(0), threshold, actual.col(0));
-      legacy.operator_legacy(read_only.col(0), threshold, expected.col(0));
-      ASSERT_TRUE((actual.array() == expected.array()).all());
+
+      for (size_t seed = 0; seed != endpoints.size(); ++seed) {
+        value_type expected_count = 0;
+        if ((mask & (1U << static_cast<uint32_t>(seed))) != 0U) {
+          uint32_t reached = endpoints[seed];
+          uint32_t before = 0;
+          do {
+            before = reached;
+            for (size_t i = 0; i != endpoints.size(); ++i) {
+              if ((mask & (1U << static_cast<uint32_t>(i))) != 0U && (reached & endpoints[i]) != 0U)
+                reached |= endpoints[i];
+            }
+          } while (reached != before);
+          for (size_t i = 0; i != endpoints.size(); ++i) {
+            if ((mask & (1U << static_cast<uint32_t>(i))) != 0U && (reached & endpoints[i]) != 0U)
+              expected_count += 1;
+          }
+        }
+        ASSERT_EQ(actual(static_cast<Eigen::Index>(seed), 0), expected_count);
+      }
     }
   }
 }

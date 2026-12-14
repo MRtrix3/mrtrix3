@@ -16,9 +16,6 @@
 
 #pragma once
 
-#include <memory>
-#include <stdint.h>
-
 #include "types.h"
 
 #include "connectome/mat2vec.h"
@@ -53,16 +50,11 @@ public:
 
   void operator()(in_column_type, const value_type, out_column_type) const override;
 
-  void initialise_legacy() { initialise(num_nodes); }
-  void operator_legacy(in_column_type, const value_type, out_column_type) const;
-
 protected:
-  std::shared_ptr<std::vector<std::vector<size_t>>> adjacency;
   value_type threshold;
 
 private:
   node_t num_nodes;
-  void initialise(const node_t);
 };
 
 } // namespace MR::Connectome::Enhance
