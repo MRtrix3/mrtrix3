@@ -15,6 +15,7 @@
  */
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 
 #include "app.h"
@@ -24,6 +25,7 @@
 #include "enum.h"
 #include "file/matrix.h"
 #include "file/nifti_utils.h"
+#include "file/ofstream.h"
 #include "filter/reslice.h"
 #include "image.h"
 #include "image_helpers.h"
@@ -138,6 +140,12 @@ void usage() {
     + Argument ("filename").type_image_in ()
 
   + Option("nan", "use NaN as out of bounds value. (Default: 0.0)")
+
+  + Option("diagnostics_stats", "write per-iteration statistics of the registration optimisation"
+                                " to a tab-delimited text file."
+                                " For a non-linear -type this reports the non-linear stage only;"
+                                " for rigid, affine or rigid_affine it reports every linear stage.")
+    + Argument("path").type_file_out()
 
   + Registration::rigid_options
   + Registration::affine_options
@@ -747,6 +755,28 @@ void run() {
     const std::filesystem::path diag_dir{opt[0][0]};
     std::filesystem::create_directories(diag_dir);
     nl_registration.set_diagnostics_image_dir(diag_dir);
+  }
+
+  std::unique_ptr<File::OFStream> linear_diagnostics_stats_stream;
+  opt = get_options("diagnostics_stats");
+  if (!opt.empty()) {
+    const std::filesystem::path diagnostics_stats_path{opt[0][0]};
+    if (do_nonlinear) {
+      // the non-linear diagnostics facility owns its own row schema and file handle;
+      //   a composite *_nonlinear -type therefore still reports on the non-linear stage only
+      nl_registration.set_diagnostics_stats(diagnostics_stats_path);
+    } else if (do_rigid || do_affine) {
+      linear_diagnostics_stats_stream = std::make_unique<File::OFStream>(diagnostics_stats_path);
+      // write the header exactly once, regardless of how many of rigid/affine
+      //   subsequently share this stream (-type rigid_affine points both at it)
+      Registration::Linear::write_diagnostics_header(*linear_diagnostics_stats_stream);
+      if (do_rigid)
+        rigid_registration.set_diagnostics_stats(linear_diagnostics_stats_stream->rdbuf(), "rigid");
+      if (do_affine)
+        affine_registration.set_diagnostics_stats(linear_diagnostics_stats_stream->rdbuf(), "affine");
+    } else {
+      throw Exception("the -diagnostics_stats option cannot be used when no registration is requested");
+    }
   }
 
   // ******  MC options  *******

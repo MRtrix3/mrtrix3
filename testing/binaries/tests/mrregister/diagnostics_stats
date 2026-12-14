@@ -1,0 +1,16 @@
+#!/bin/bash
+# Verify that -diagnostics_stats writes per-iteration statistics
+#   for both rigid and affine stages into a single file,
+#   with exactly one header row,
+#   and that its use does not alter the registration
+mrregister moving.mif.gz template.mif.gz \
+    -type rigid_affine \
+    -rigid_scale 1 -rigid_niter 2 \
+    -affine_scale 1 -affine_niter 2 \
+    -diagnostics_stats tmp.tsv -force \
+    -transformed tmp.mif
+testing_diff_header tmp.mif mrregister/out.mif.gz
+[ "$(grep -c '^record_type' tmp.tsv)" -eq 1 ]
+grep -q -P '^iteration\trigid\t' tmp.tsv
+grep -q -P '^iteration\taffine\t' tmp.tsv
+grep -q -P '^terminate\taffine\t' tmp.tsv
