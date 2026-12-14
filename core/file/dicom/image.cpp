@@ -474,9 +474,8 @@ namespace MR {
               result[keyval.first] = keyval.second;
             }
           }
-          if (do_read) {
+          if (do_read)
             WARN("Siemens CSA ASCII section malformed (not appropriately ended)");
-          }
         }
         return result;
       }

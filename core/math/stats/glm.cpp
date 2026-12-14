@@ -83,19 +83,17 @@ namespace MR
           decomp.setThreshold (1e-5);
           decomp = decomp.compute (design);
           if (decomp.rank() < design.cols()) {
-            if (extra_factors) {
+            if (extra_factors)
               CONSOLE ("Design matrix is rank-deficient before addition of element-wise columns");
-            } else {
+            else
               WARN ("Design matrix is rank-deficient; processing may proceed, but manually checking your matrix is advised");
-            }
           } else {
             const default_type cond = Math::condition_number (design);
             if (cond > 100.0) {
-              if (extra_factors) {
+              if (extra_factors)
                 CONSOLE ("Design matrix conditioning is poor (condition number: " + str(cond, 6) + ") before the addition of element-wise columns");
-              } else {
+              else
                 WARN ("Design matrix conditioning is poor (condition number: " + str(cond, 6) + "); model fitting may be highly influenced by noise");
-              }
             } else {
               CONSOLE (std::string ("Design matrix condition number") + (extra_factors ? " (without element-wise columns)" : "") + ": " + str(cond, 6));
             }

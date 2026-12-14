@@ -67,10 +67,9 @@ void run ()
     }
     writer (tck_scalar_output);
   }
-  if (reader2 (tck_scalar2)) {
+  if (reader2 (tck_scalar2))
     WARN ("No more track scalars left in input file \"" + std::string(argument[0]) +
           "\" after " + str(tck_scalar1.get_index()+1) + " streamlines; " +
           "but more data are present in input file \"" + std::string(argument[1]) + "\"");
-  }
 }
 

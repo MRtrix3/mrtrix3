@@ -173,9 +173,8 @@ namespace MR
           {
             if (!weights.size())
               return;
-            if (size_t(weights.size()) > current_index) {
+            if (size_t(weights.size()) > current_index)
               WARN ("Streamline weights file contains more entries (" + str(weights.size()) + ") than .tck file (" + str(current_index) + ")");
-            }
           }
 
           Reader (const Reader&) = delete;

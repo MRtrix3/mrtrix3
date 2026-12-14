@@ -451,13 +451,12 @@ void run ()
       }
       header_out.merge_keyval(headers_in[i].keyval());
     }
-    if (issue_voxelgrid_warning && !all_fixel_data) {
+    if (issue_voxelgrid_warning && !all_fixel_data)
       WARN("Not all input images possess the same header transform"
            " (ie. their voxel grids do not overlap in space)"
            " --- operation can proceed,"
            " but recommend manually checking suitability of images for this operation ---"
            " output image will possess header transform of first input image.");
-    }
 
     // Wipe any excess unary-dimensional axes
     header_out.ndim() = ndim_out;

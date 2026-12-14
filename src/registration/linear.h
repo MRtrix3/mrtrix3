@@ -355,9 +355,8 @@ namespace MR
             INFO (transform.info());
 
             INFO ("Linear registration stage parameters:");
-            for (auto & stage : stages) {
+            for (auto & stage : stages)
               INFO(stage.info());
-            }
 
             // TODO global search
             // if (global_search) {

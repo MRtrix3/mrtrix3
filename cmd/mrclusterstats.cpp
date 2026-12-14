@@ -263,9 +263,8 @@ void run() {
   const bool nans_in_data = !data.allFinite();
   if (nans_in_data) {
     INFO ("Non-finite values present in data; rows will be removed from voxel-wise design matrices accordingly");
-    if (!extra_columns.size()) {
+    if (!extra_columns.size())
       INFO ("(Note that this will result in slower execution than if such values were not present)");
-    }
   }
 
   Header output_header (mask_header);
@@ -369,9 +368,8 @@ void run() {
   if (!get_options ("notest").size()) {
 
     const bool fwe_strong = get_options ("strong").size();
-    if (fwe_strong && num_hypotheses == 1) {
+    if (fwe_strong && num_hypotheses == 1)
       WARN("Option -strong has no effect when testing a single hypothesis only");
-    }
 
     matrix_type null_distribution, uncorrected_pvalue;
     count_matrix_type null_contributions;

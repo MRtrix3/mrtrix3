@@ -122,10 +122,9 @@ namespace MR
         auto f = [] (const ROISetBase& rois, const std::string& type, const float threshold)
         {
           for (size_t i = 0; i != rois.size(); ++i) {
-            if (rois[i].min_featurelength() < threshold) {
+            if (rois[i].min_featurelength() < threshold)
               WARN ("Streamline step size is large compared to " + type + " ROI \"" + rois[i].parameters() + "; "
                     + "risk of streamlines passing through ROI without an intersecting vertex");
-            }
           }
         };
 

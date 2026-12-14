@@ -111,11 +111,10 @@ void run ()
     CONSOLE (str(length_mismatch_count) + " track" + (length_mismatch_count == 1 ? " was" : "s were") + " detected with different lengths between track and scalar data");
     ++error_count;
   }
-  if (error_count > 1) {
+  if (error_count > 1)
     throw Exception ("Multiple errors detected");
-  } else if (error_count) {
+  else if (error_count)
     throw Exception ("Error detected");
-  } else {
+  else
     CONSOLE ("Track scalar file data checked OK");
-  }
 }
