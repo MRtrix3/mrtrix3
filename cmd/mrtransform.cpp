@@ -432,12 +432,11 @@ void run ()
   }
 
   if (modulate_jac) {
-    if (fod_reorientation) {
+    if (fod_reorientation)
       WARN ("Input image being interpreted as FOD data (user requested FOD reorientation); "
           "FOD-based modulation would be more appropriate for such data than the requested Jacobian modulation.");
-    } else if (is_possible_fod_image) {
+    else if (is_possible_fod_image)
       WARN ("Jacobian modulation performed on possible SH series image. Did you mean FOD modulation?");
-    }
     if (!linear && !warp.valid())
       throw Exception ("Jacobian modulation requires linear or nonlinear transformation");
   }
@@ -466,10 +465,9 @@ void run ()
                            + ")");
         }
         INFO ("DW gradients detected and will be reoriented");
-        if (!test.isIdentity (0.001)) {
+        if (!test.isIdentity (0.001))
           WARN ("the input linear transform contains shear or anisotropic scaling and "
                 "therefore should not be used to reorient directions / diffusion gradients");
-        }
         for (ssize_t n = 0; n < grad.rows(); ++n) {
           Eigen::Vector3d grad_vector = grad.block<1,3>(n,0);
           grad.block<1,3>(n,0) = rotation * grad_vector;
@@ -486,10 +484,9 @@ void run ()
     auto hit = input_header.keyval().find ("directions");
     if (hit != input_header.keyval().end()) {
       INFO ("Header entry \"directions\" detected and will be reoriented");
-      if (!test.isIdentity (0.001)) {
+      if (!test.isIdentity (0.001))
         WARN ("the input linear transform contains shear or anisotropic scaling and "
               "therefore should not be used to reorient directions / diffusion gradients");
-      }
       try {
         const auto lines = split_lines (hit->second);
         if (lines.size() != size_t(input_header.size(3)))

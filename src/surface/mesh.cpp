@@ -257,19 +257,17 @@ namespace MR
 
       if (!is_ascii) {
 #if MRTRIX_IS_BIG_ENDIAN
-        if (change_endianness) {
+        if (change_endianness)
           WARN("File \"" + path + "\" is little-endian, so is not format-compliant (may have been generated using an older MRtrix3 version); "
               "imported contents will be converted to system big-endian");
-        } else {
+        else
           INFO("File \"" + path + "\" is big-endian; no format conversion required as executing on big-endian system");
-        }
 #else
-        if (change_endianness) {
+        if (change_endianness)
           INFO("Converting imported contents of file \"" + path + "\" to native little-endian");
-        } else {
+        else
           WARN("File \"" + path + "\" already in native little-endian format, so no endianness conversion required; "
               "but file is therefore not format-compliant (may have been generated using an older MRtrix3 version)");
-        }
 #endif
       }
 

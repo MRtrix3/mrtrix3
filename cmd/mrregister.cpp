@@ -734,11 +734,10 @@ void run () {
     if (!do_nonlinear)
       throw Exception ("the non-linear multi-resolution scale factors were input when no non-linear registration is requested");
     vector<default_type> scale_factors = parse_floats (opt[0][0]);
-    if (nonlinear_init) {
+    if (nonlinear_init)
       WARN ("-nl_scale option ignored since only the full resolution will be performed when initialising with non-linear warp");
-    } else {
+    else
       nl_registration.set_scale_factor (scale_factors);
-    }
   }
 
   opt = get_options ("nl_niter");

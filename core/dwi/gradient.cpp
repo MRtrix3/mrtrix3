@@ -190,12 +190,11 @@ namespace MR
           ++nan_linecount;
         }
       }
-      if (nan_linecount > 0) {
+      if (nan_linecount > 0)
         WARN(str(nan_linecount) + " row" + (nan_linecount > 1 ? "s" : "") + " with NaN values detected in "
              + (nans_present_bvecs ? "bvecs file " + bvecs_path + (nans_present_bvals ? " and" : "") : "")
              + (nans_present_bvals ? "bvals file " + bvals_path : "")
              + "; these have been interpreted as b=0 volumes by MRtrix");
-      }
 
       return grad;
     }
@@ -314,13 +313,12 @@ namespace MR
               "(maximum scaling factor = " + str(max_scaling_factor) + ")");
         }
         else if (bvalue_scaling == BValueScalingBehaviour::UserOff ) {
-          if (requires_bvalue_scaling) {
+          if (requires_bvalue_scaling)
             CONSOLE ("disabling b-value scaling during normalisation of DW vectors on user request "
                 "(maximum scaling factor would have been " + str(max_scaling_factor) + ")");
-          } else {
+          else
             WARN ("use of -bvalue_scaling option had no effect: gradient vector norms are all within tolerance "
                 "(maximum scaling factor = " + str(max_scaling_factor) + ")");
-          }
         }
         assert (grad.allFinite());
 

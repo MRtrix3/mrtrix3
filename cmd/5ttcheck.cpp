@@ -153,11 +153,10 @@ void run ()
     else
       throw Exception ("Input image does not conform to 5TT format");
   } else if (minor_error_count) {
-    if (argument.size() > 1) {
+    if (argument.size() > 1)
       WARN (str(minor_error_count) + " input image" + (minor_error_count > 1 ? "s do" : " does") + " not perfectly conform to 5TT format, but may still be applicable" + vox_option_suggestion);
-    } else {
+    else
       WARN ("Input image does not perfectly conform to 5TT format, but may still be applicable" + vox_option_suggestion);
-    }
   } else {
     CONSOLE(std::string(argument.size() > 1 ? "All images" : "Input image") + " checked OK");
   }

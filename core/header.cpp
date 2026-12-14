@@ -328,10 +328,9 @@ namespace MR
       }
 
       const vector<ssize_t> strides_aftercheck (Stride::get_symbolic (H));
-      if (!check_strides_match (strides, strides_aftercheck)) {
+      if (!check_strides_match (strides, strides_aftercheck))
         INFO("output strides for image " + image_name + " modified to " + str(strides_aftercheck) +
             " - requested strides " + str(strides) + " are not supported in " + (*format_handler)->description + " format");
-      }
 
       H.datatype().set_byte_order_native();
       int a = 0;

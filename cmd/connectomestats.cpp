@@ -352,9 +352,8 @@ void run()
   if (!get_options ("notest").size()) {
 
     const bool fwe_strong = get_options ("strong").size();
-    if (fwe_strong && num_hypotheses == 1) {
+    if (fwe_strong && num_hypotheses == 1)
       WARN("Option -strong has no effect when testing a single hypothesis only");
-    }
 
     matrix_type null_distribution, uncorrected_pvalues;
     count_matrix_type null_contributions;

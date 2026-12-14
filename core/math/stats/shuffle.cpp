@@ -296,15 +296,14 @@ namespace MR
         }
 
         if (max_shuffles < nshuffles) {
-          if (nshuffles_explicit) {
+          if (nshuffles_explicit)
             WARN ("User requested " + str(nshuffles) + " shuffles for " +
                   (is_nonstationarity ? "non-stationarity correction" : "null distribution generation") +
                   ", but only " + str(max_shuffles) + " unique shuffles can be generated; "
                   "this will restrict the minimum achievable p-value to " + str(1.0/max_shuffles));
-          } else {
+          else
             WARN ("Only " + str(max_shuffles) + " unique shuffles can be generated, which is less than the default number of " +
                   str(nshuffles) + " for " + (is_nonstationarity ? "non-stationarity correction" : "null distribution generation"));
-          }
           nshuffles = max_shuffles;
         }
 

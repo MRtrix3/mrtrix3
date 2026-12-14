@@ -220,11 +220,10 @@ void check_voxelwise_mask (const MaskType& mask, const Image<value_type>& image,
   if (!dimensions_match (mask, image, 0, 3))
     throw Exception ("Mask image provided via " + option + " does not have the same spatial dimensions "
                      "as the input images, as required for voxel-wise comparison (-space voxel)");
-  if (!voxel_grids_match_in_scanner_space (mask, image)) {
+  if (!voxel_grids_match_in_scanner_space (mask, image))
     WARN ("Mask image provided via " + option + " has same spatial dimensions as input images, "
           "but its voxel grid resides in a different spatial location; "
           "mask will nevertheless be applied voxel-wise");
-  }
 }
 
 void run ()
@@ -297,12 +296,11 @@ void run ()
   if (space==0) {
     INFO ("per-voxel");
     check_dimensions (input1, input2);
-    if (!voxel_grids_match_in_scanner_space (input1, input2)) {
+    if (!voxel_grids_match_in_scanner_space (input1, input2))
       WARN ("Input images have same axis dimensions, but voxel grids reside in different spatial locations; "
             "voxel-wise computation can proceed, "
             "but suggest checking derivation of data and verifying validity of voxel-wise image comparison "
             "(-space image1, image2 or average instead compare the images in scanner space)");
-    }
     if (use_mask1)
       check_voxelwise_mask (mask1, input1, "-mask1");
     if (use_mask2)

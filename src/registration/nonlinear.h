@@ -102,17 +102,15 @@ namespace MR
 
             for (size_t level = 0; level < scale_factor.size(); level++) {
               if (is_initialised) {
-                if (do_reorientation) {
+                if (do_reorientation)
                   CONSOLE ("scale factor (init warp resolution), lmax " + str(fod_lmax[level]));
-                } else {
+                else
                   CONSOLE ("scale factor (init warp resolution)");
-                }
               } else {
-                if (do_reorientation) {
+                if (do_reorientation)
                   CONSOLE ("nonlinear stage " + str(level + 1) + ", scale factor " + str(scale_factor[level]) + ", lmax " + str(fod_lmax[level]));
-                } else {
+                else
                   CONSOLE ("nonlinear stage " + str(level + 1) + ", scale factor " + str(scale_factor[level]));
-                }
               }
 
               DEBUG ("Resizing midway image based on multi-resolution level");
