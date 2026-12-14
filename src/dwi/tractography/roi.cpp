@@ -84,7 +84,7 @@ namespace MR {
 
 
 
-      Image<bool> Mask::__get_mask (const std::string& name)
+      Mask::Loaded Mask::__get_mask (const std::string& name)
       {
         auto data = Image<bool>::open (name);
         vector<size_t> bottom (3, 0), top (3, 0);
@@ -118,9 +118,12 @@ namespace MR {
         auto sub = Adapter::make<Adapter::Subset> (data, bottom, top);
         Header mask_header (sub);
         mask_header.ndim() = 3;
-        auto mask = Image<bool>::scratch (mask_header, data.name());
-        threaded_copy (sub, mask, 0, 3);
-        return mask;
+        Loaded result;
+        result.image = Image<bool>::scratch (mask_header, data.name());
+        threaded_copy (sub, result.image, 0, 3);
+        result.uncropped_scanner2voxel = Transform (data).scanner2voxel.cast<float>();
+        result.crop_offset = { int(bottom[0]), int(bottom[1]), int(bottom[2]) };
+        return result;
       }
 
 

@@ -152,7 +152,8 @@ namespace MR
             Interp::Linear<Image<float>> interp;
 #else
             Image<float> image;
-            transform_type voxel2scanner;
+            transform_type voxel2scanner, uncropped_scanner2voxel;
+            Eigen::Vector3i crop_offset;
 #endif
             float max;
 
