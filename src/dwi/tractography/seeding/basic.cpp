@@ -16,6 +16,7 @@
 
 #include "dwi/tractography/seeding/basic.h"
 #include "dwi/tractography/rng.h"
+#include "dwi/tractography/mapping/voxel.h"
 #include "adapter/subset.h"
 
 
@@ -27,6 +28,51 @@ namespace MR
     {
       namespace Seeding
       {
+
+
+
+        namespace
+        {
+
+          // Upper bound on the number of positions drawn within a single voxel
+          //   before concluding that no position within it can pass the check below
+          constexpr size_t max_within_voxel_attempts = 1000;
+
+          // Draw a random seed position within a voxel, returned in scanner space at
+          //   single precision (as it will be stored as a streamline vertex in a .tck file).
+          // The position is accepted only if mapping it back onto the voxel grid of the
+          //   seed image as it was read from file (i.e. prior to any cropping) ascribes it
+          //   to the same voxel. This uses the same arithmetic as Mapping::TrackMapperBase
+          //   (i.e. tckmap): the header transform is inverted at double precision, cast to
+          //   single precision and applied to the single-precision vertex, and the result
+          //   is rounded to the nearest integer. Without this check, a position drawn very
+          //   close to a voxel face can, through floating-point rounding, be ascribed to the
+          //   adjacent voxel.
+          //
+          // voxel:                   voxel index within the (possibly cropped) seed image
+          // voxel2scanner:           voxel-to-scanner transform of that (possibly cropped) image
+          // uncropped_scanner2voxel: scanner-to-voxel transform of the image as read from file
+          // crop_offset:             voxel index offset from the cropped to the uncropped image
+          Eigen::Vector3f random_within_voxel (const Eigen::Vector3i& voxel,
+                                               const Mask::transform_type& voxel2scanner,
+                                               const Mask::transform_type& uncropped_scanner2voxel,
+                                               const Eigen::Vector3i& crop_offset)
+          {
+            std::uniform_real_distribution<float> uniform;
+            const Eigen::Vector3i target (voxel + crop_offset);
+            for (size_t attempt = 0; attempt != max_within_voxel_attempts; ++attempt) {
+              Eigen::Vector3f p { voxel[0]+uniform(rng)-0.5f, voxel[1]+uniform(rng)-0.5f, voxel[2]+uniform(rng)-0.5f };
+              p = voxel2scanner * p;
+              if (Mapping::round (Eigen::Vector3f (uncropped_scanner2voxel * p)) == target)
+                return p;
+            }
+            throw Exception ("Unable to generate a seed point that maps back to voxel ["
+                             + str(target[0]) + "," + str(target[1]) + "," + str(target[2])
+                             + "] of seed image; check validity of its header transform");
+          }
+
+        }
+
 
 
         bool Sphere::get_seed (Eigen::Vector3f& p) const
@@ -51,9 +97,8 @@ namespace MR
             seed.index(1) = std::uniform_int_distribution<int>(0, mask.size(1)-1)(rng);
             seed.index(2) = std::uniform_int_distribution<int>(0, mask.size(2)-1)(rng);
           } while (!seed.value());
-          std::uniform_real_distribution<float> uniform;
-          p = { seed.index(0)+uniform(rng)-0.5f, seed.index(1)+uniform(rng)-0.5f, seed.index(2)+uniform(rng)-0.5f };
-          p = (*mask.voxel2scanner) * p;
+          p = random_within_voxel ({ int(seed.index(0)), int(seed.index(1)), int(seed.index(2)) },
+                                   *mask.voxel2scanner, *mask.uncropped_scanner2voxel, mask.crop_offset);
           return true;
         }
 
@@ -89,9 +134,8 @@ namespace MR
             }
           }
 
-          std::uniform_real_distribution<float> uniform;
-          p = { mask.index(0)+uniform(rng)-0.5f, mask.index(1)+uniform(rng)-0.5f, mask.index(2)+uniform(rng)-0.5f };
-          p = (*mask.voxel2scanner) * p;
+          p = random_within_voxel ({ int(mask.index(0)), int(mask.index(1)), int(mask.index(2)) },
+                                   *mask.voxel2scanner, *mask.uncropped_scanner2voxel, mask.crop_offset);
           return true;
         }
 
@@ -194,6 +238,8 @@ namespace MR
 #else
           image = buf;
           voxel2scanner = Transform (image).voxel2scanner.cast<float>();
+          uncropped_scanner2voxel = Transform (vox).scanner2voxel.cast<float>();
+          crop_offset = { int(bottom[0]), int(bottom[1]), int(bottom[2]) };
 #endif
         }
 
@@ -225,8 +271,8 @@ namespace MR
             seed.index(2) = std::uniform_int_distribution<int> (0, image.size(2)-1) (rng);
             selector = uniform (rng) * max;
           } while (seed.value() < selector);
-          p = { seed.index(0)+uniform(rng)-0.5f, seed.index(1)+uniform(rng)-0.5f, seed.index(2)+uniform(rng)-0.5f };
-          p = voxel2scanner * p;
+          p = random_within_voxel ({ int(seed.index(0)), int(seed.index(1)), int(seed.index(2)) },
+                                   voxel2scanner, uncropped_scanner2voxel, crop_offset);
 #endif
           return true;
         }

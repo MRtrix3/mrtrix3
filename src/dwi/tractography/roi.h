@@ -43,14 +43,35 @@ namespace MR
           using transform_type = Eigen::Transform<float, 3, Eigen::AffineCompact>;
           Mask (const Mask&) = default;
           Mask (const std::string& name) :
-              Image<bool> (__get_mask (name)),
-              scanner2voxel (new transform_type (Transform(*this).scanner2voxel.cast<float>())),
-              voxel2scanner (new transform_type (Transform(*this).voxel2scanner.cast<float>())) { }
+              Mask (__get_mask (name)) { }
 
           std::shared_ptr<transform_type> scanner2voxel, voxel2scanner; // Ptr to prevent unnecessary copy-construction
 
+          // On load, the image is cropped to the bounding box of its non-zero voxels.
+          // These describe the voxel grid of the image as it was read from file:
+          //   the scanner-to-voxel transform of that grid, computed in the same way
+          //   as Mapping::TrackMapperBase (i.e. tckmap) computes it from a template
+          //   image header, and the offset to add to a voxel index in the cropped
+          //   image to obtain the corresponding voxel index in that original grid.
+          std::shared_ptr<transform_type> uncropped_scanner2voxel;
+          Eigen::Vector3i crop_offset;
+
         private:
-          static Image<bool> __get_mask (const std::string& name);
+          class Loaded { MEMALIGN(Loaded)
+            public:
+              Image<bool> image;
+              transform_type uncropped_scanner2voxel;
+              Eigen::Vector3i crop_offset;
+          };
+
+          Mask (const Loaded& in) :
+              Image<bool> (in.image),
+              scanner2voxel (new transform_type (Transform(*this).scanner2voxel.cast<float>())),
+              voxel2scanner (new transform_type (Transform(*this).voxel2scanner.cast<float>())),
+              uncropped_scanner2voxel (new transform_type (in.uncropped_scanner2voxel)),
+              crop_offset (in.crop_offset) { }
+
+          static Loaded __get_mask (const std::string& name);
       };
 
 
