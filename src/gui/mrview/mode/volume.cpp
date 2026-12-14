@@ -515,7 +515,8 @@ namespace MR
           gl::Uniform1f (gl::GetUniformLocation (volume_shader, "ray_z"), 0.5*ray_eye[2]);
 
           gl::Enable (gl::BLEND);
-          gl::BlendFunc (gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+          // ray-casting shader output colour is already weighted by opacity (premultiplied alpha)
+          gl::BlendFunc (gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
 
           gl::DepthMask (gl::FALSE_);
           gl::ActiveTexture (gl::TEXTURE0);
