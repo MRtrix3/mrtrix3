@@ -38,7 +38,7 @@ Example usages
 
         $ transformcalc original.mif modified.mif header output.txt
 
-    This transformation can be used for instance: mrtransform original_too.mif -linear output modified_too.mif. The interpretation of the difference between two image header transforms, and therefore the requisite transform to move between the two, can be influenced by whether MRtrix is configured to automatically realign images to approximately orient the three spatial axes sequentially along the Right-Anterior-Superior directions. This behaviour is activate by default. This however means that the result of this particular calculation may not correspond with the header transforms as they are stored on the file system. If the transform being sought is specifically the difference between two header transforms as they are stored on the filesystem, without the confound of MRtrix3 interpretation of such data, then the transformcalc command can be run with option "-config RealignTransform false"to override the software default / any system or user configuration.
+    The output is the transformation that, if applied using "mrtransform original.mif -linear output.txt result.mif", places the original image onto exactly the voxel grid of the modified image: the same voxel positions in scanner space, with the same numbers of voxels along the spatial axes. The two images may differ in the order and direction in which their spatial axes are stored (e.g. due to file format, image strides, or the realignment of image axes upon loading), and the modified image may additionally have had its axes permuted or reversed (e.g. using mrconvert -axes); the result does not depend on any of these. The images must however have the same numbers of voxels along their spatial axes (in any order) and along any further axes. Several transformations generally satisfy this requirement, as any voxel grid coincides with its mirror images about its mid-planes; the transformation under which the image data of the two images correspond is selected. If the image data do not correspond under exactly one of these transformations (e.g. if the image data were modified, or are uniform or symmetric), a warning is issued, and the selection is based on header information only, preferring a transformation that is rigid, does not involve a reflection, and involves the smallest rotation and then the smallest translation. The chosen correspondence between image axes is recorded in the output file: for each spatial axis of the modified image, the corresponding axis of the original image ("axes"; as for option -axes of mrconvert, with axes ordered as reported by mrinfo), and whether that axis is reversed ("flips"). All compatible transformations, with their properties, can be exported using the -candidates option.
 
 -   *Calculate the average affine matrix of a set of input matrices*::
 
@@ -64,6 +64,8 @@ Example usages
 
 Options
 -------
+
+-  **-candidates path** for the header operation: export all transformations that place the first image onto the voxel grid of the second, with the properties of each, to a text file
 
 Standard options
 ^^^^^^^^^^^^^^^^
