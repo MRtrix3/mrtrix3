@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -38,6 +38,15 @@ void usage ()
   AUTHOR = "Robert E. Smith (robert.smith@florey.edu.au)";
 
   SYNOPSIS = "Convert meshes between different formats, and apply transformations";
+
+  DESCRIPTION
+  + "The \"fs2real\" transform mode converts vertex positions from the \"surface RAS\" "
+    "coordinate system of FreeSurfer surface files into scanner space. "
+    "The image provided must be the volume from which FreeSurfer generated the surfaces "
+    "(\"orig.mgz\", or any other volume on the same voxel grid within the subject's \"mri/\" directory, "
+    "such as \"aparc+aseg.mgz\"); "
+    "a copy of that volume may be used instead, regardless of its image format or data strides, "
+    "provided that its dimensions, voxel sizes and position in scanner space are unchanged.";
 
   ARGUMENTS
   + Argument ("input",  "the input mesh file").type_file_in()

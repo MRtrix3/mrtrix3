@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -99,13 +99,7 @@ namespace MR
       {
         if (!get_data (source))
           return false;
-        if (!do_init())
-          return false;
-        if (S.init_dir.allFinite())
-          return true;
-        if (S.init_dir.dot (dir) < 0.0)
-          dir = -dir;
-        return true;
+        return do_init();
       }
 
 
@@ -156,6 +150,11 @@ namespace MR
           return false;
 
         get_EV();
+
+        // The sign of the principal eigenvector is arbitrary:
+        //   a seed direction can only select which of its two antipodal orientations is followed
+        if (S.init_dir.allFinite() && S.init_dir.dot (dir) < 0.0)
+          dir = -dir;
 
         return true;
       }

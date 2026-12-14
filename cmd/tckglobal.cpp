@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -23,6 +23,7 @@
 #include "thread.h"
 #include "algo/threaded_copy.h"
 
+#include "dwi/gradient.h"
 #include "dwi/tractography/GT/particlegrid.h"
 #include "dwi/tractography/GT/gt.h"
 #include "dwi/tractography/GT/externalenergy.h"
@@ -102,15 +103,11 @@ void usage ()
   OPTIONS
   + OptionGroup("Input options")
 
-  + Option ("grad", "specify the diffusion encoding scheme (required if not supplied in the header).")
-    + Argument ("scheme").type_file_in()
-
   + Option ("mask", "only reconstruct the tractogram within the specified brain mask image.")
     + Argument ("image").type_image_in()
 
   + Option ("riso", "set one or more isotropic response functions. (multiple allowed)").allow_multiple()
     + Argument ("response").type_file_in()
-
 
   + OptionGroup("Parameters")
 
@@ -138,6 +135,7 @@ void usage ()
   + Option ("niter", "set the number of iterations of the metropolis hastings optimizer. (default = " + str(DEFAULT_NITER/1000000) + "M)")
     + Argument ("n").type_integer(0)
 
+  + DWI::GradImportOptions()
 
   + OptionGroup("Output options")
 
@@ -303,17 +301,13 @@ void run ()
   if (opt.size())
     stats.open_stream(opt[0][0]);
 
-  auto dwi = header_in.get_image<float>().with_direct_io(3);
-  ParticleGrid pgrid (dwi);
-
+  ParticleGrid pgrid (header_in);
   ExternalEnergyComputer* Eext = new ExternalEnergyComputer(stats, header_in, properties);
   InternalEnergyComputer* Eint = new InternalEnergyComputer(stats, pgrid);
   Eint->setConnPot(cpot);
   EnergySumComputer* Esum = new EnergySumComputer(stats, Eint, properties.lam_int, Eext, properties.lam_ext / ( wmscale2 * properties.weight*properties.weight));
 
-  MHSampler mhs (dwi, properties, stats, pgrid, Esum, mask);   // All EnergyComputers are recursively destroyed upon destruction of mhs, except for the shared data.
-
-
+  MHSampler mhs (header_in, properties, stats, pgrid, Esum, mask);   // All EnergyComputers are recursively destroyed upon destruction of mhs, except for the shared data.
   INFO("Start MH sampler");
 
   Thread::run (Thread::multi(mhs), "MH sampler");
@@ -345,7 +339,7 @@ void run ()
 
 
   // Save fiso, tod and eext
-  Header header_out (dwi);
+  Header header_out (header_in);
   header_out.datatype() = DataType::Float32;
 
   opt = get_options("fod");

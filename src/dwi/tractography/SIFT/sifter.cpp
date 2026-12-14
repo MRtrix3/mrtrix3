@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -70,7 +70,10 @@ namespace MR
         }
         double contributing_length_removed = 0.0, noncontributing_length_removed = 0.0;
         // Randomise the order or removal here; faster than trying to select at random later
-        std::random_shuffle (noncontributing_indices.begin(), noncontributing_indices.end());
+        {
+          Math::RNG rng;
+          std::shuffle (noncontributing_indices.begin(), noncontributing_indices.end(), rng);
+        }
 
         vector<Cost_fn_gradient_sort> gradient_vector;
         try {
@@ -131,7 +134,9 @@ namespace MR
           // Trying a heuristic for now; go for a sort size of 1000 following initial sort, assuming half of all
           //   remaining streamlines have a negative gradient
 
-          const track_t sort_size = std::min (std::ceil(num_tracks() / double(Thread::number_of_threads())), std::round (2000.0 * double(num_tracks()) / double(tracks_remaining)));
+          track_t sort_size = std::round (2000.0 * double(num_tracks()) / double(tracks_remaining));
+          if (Thread::number_of_threads() != 0)
+            sort_size = std::min(sort_size, track_t(std::ceil(num_tracks() / double(Thread::number_of_threads()))));
           MT_gradient_vector_sorter sorter (gradient_vector, sort_size);
 
           // Remove candidate streamlines one at a time, and correspondingly modify the fixels to which they were attributed

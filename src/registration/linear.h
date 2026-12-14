@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -54,9 +54,10 @@ namespace MR
     extern const App::OptionGroup affine_options;
     extern const App::OptionGroup fod_options;
     extern const char* optim_algo_names[];
+    extern const char* linear_robust_estimator_description;
 
     enum LinearMetricType {Diff, NCC};
-    enum LinearRobustMetricEstimatorType {L1, L2, LP, None};
+    enum LinearRobustMetricEstimatorType {L1, L2, LP};
     enum OptimiserAlgoType {bbgd, gd, none};
 
 
@@ -251,6 +252,14 @@ namespace MR
 
         void set_init_rotation_type (Transform::Init::InitType type) {
           init_rotation_type = type;
+        }
+
+        Transform::Init::InitType get_init_translation_type () const {
+          return init_translation_type;
+        }
+
+        Transform::Init::InitType get_init_rotation_type () const {
+          return init_rotation_type;
         }
 
         void use_robust_estimate (bool use) {

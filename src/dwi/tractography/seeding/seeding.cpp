@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -100,7 +100,7 @@ namespace MR
                                       "track in both directions).")
 
       + Option ("seed_direction","specify a seeding direction for the tracking (this should be "
-                                 "supplied as a vector of 3 comma-separated values.")
+                                 "supplied as a vector of 3 comma-separated values).")
         + Argument ("dir").type_sequence_float()
 
       + Option ("output_seeds", "output the seed location of all successful streamlines to a file")

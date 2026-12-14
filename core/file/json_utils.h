@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -17,7 +17,7 @@
 #ifndef __file_json_utils_h__
 #define __file_json_utils_h__
 
-#include "file/json.h"
+#include "file/json.hpp"
 #include "file/key_value.h"
 
 namespace MR

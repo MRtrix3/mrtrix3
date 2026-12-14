@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -170,7 +170,7 @@ namespace MR
 
               // quadratic minimum:
               value_type step_length = step_unscaled*dt;
-              value_type denom = 2.0 * (normg*step_length + f2 - f);
+              value_type denom = 2.0 * ((f2 - f) + normg*step_length);
               value_type quadratic_minimum = denom > 0.0 ? normg * step_length / denom : step_up;
 
               if (quadratic_minimum < step_down) quadratic_minimum = step_down;

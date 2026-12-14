@@ -28,7 +28,7 @@ Options
 
 -  **-marker coordinates** single value or a comma separated list of values that define out of bounds voxels in the input warp image. Default: (0,0,0).
 
--  **-tolerance value** numerical precision used for L2 matrix norm comparison. Default: 9.99999975e-06.
+-  **-tolerance value** numerical precision used for comparison to marker. Default: 9.99999975e-06.
 
 Standard options
 ^^^^^^^^^^^^^^^^
@@ -60,7 +60,7 @@ Tournier, J.-D.; Smith, R. E.; Raffelt, D.; Tabbara, R.; Dhollander, T.; Pietsch
 
 **Author:** David Raffelt (david.raffelt@florey.edu.au) & Max Pietsch (mail@maxpietsch.com)
 
-**Copyright:** Copyright (c) 2008-2025 the MRtrix3 contributors.
+**Copyright:** Copyright (c) 2008-2026 the MRtrix3 contributors.
 
 This Source Code Form is subject to the terms of the Mozilla Public
 License, v. 2.0. If a copy of the MPL was not distributed with this

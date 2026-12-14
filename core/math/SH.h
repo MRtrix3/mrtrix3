@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2025 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -268,7 +268,7 @@ namespace MR
         inline typename VectorType1::Scalar value (const VectorType1& coefs, const VectorType2& unit_dir, int lmax)
         {
           using value_type = typename VectorType1::Scalar;
-          value_type rxy = std::sqrt ( pow2(unit_dir[1]) + pow2(unit_dir[0]) );
+          value_type rxy = std::hypot(unit_dir[0], unit_dir[1]);
           value_type cp = (rxy) ? unit_dir[0]/rxy : 1.0;
           value_type sp = (rxy) ? unit_dir[1]/rxy : 0.0;
           return value (coefs, unit_dir[2], cp, sp, lmax);
@@ -280,7 +280,7 @@ namespace MR
         {
           using value_type = typename VectorType1::Scalar;
           delta_vec.resize (NforL (lmax));
-          value_type rxy = std::sqrt ( pow2(unit_dir[1]) + pow2(unit_dir[0]) );
+          value_type rxy = std::hypot(unit_dir[0], unit_dir[1]);
           value_type cp = (rxy) ? unit_dir[0]/rxy : 1.0;
           value_type sp = (rxy) ? unit_dir[1]/rxy : 0.0;
           Eigen::Matrix<value_type,Eigen::Dynamic,1,0,64> AL (lmax+1);
@@ -433,6 +433,7 @@ namespace MR
           }
 
           void set (PrecomputedFraction<ValueType>& f, const ValueType elevation) const {
+            assert (std::isfinite (elevation));
             f.f2 = elevation / inc;
             int i = int (f.f2);
             if (i < 0) {
@@ -475,8 +476,8 @@ namespace MR
           template <class VectorType, class UnitVectorType>
             ValueType value (const VectorType& val, const UnitVectorType& unit_dir) const {
               PrecomputedFraction<ValueType> f;
-              set (f, std::acos (unit_dir[2]));
-              ValueType rxy = std::sqrt ( pow2(unit_dir[1]) + pow2(unit_dir[0]) );
+              set (f, std::acos (std::max(ValueType(-1), std::min(ValueType(1), ValueType(unit_dir[2])))));
+              ValueType rxy = std::hypot(unit_dir[0], unit_dir[1]);
               ValueType cp = (rxy) ? unit_dir[0]/rxy : 1.0;
               ValueType sp = (rxy) ? unit_dir[1]/rxy : 0.0;
               ValueType v = 0.0;
@@ -522,7 +523,7 @@ namespace MR
           assert (std::isfinite (unit_init_dir[0]));
           for (int i = 0; i < 50; i++) {
             value_type az = std::atan2 (unit_init_dir[1], unit_init_dir[0]);
-            value_type el = std::acos (unit_init_dir[2]);
+            value_type el = std::atan2 (std::hypot (unit_init_dir[0], unit_init_dir[1]), unit_init_dir[2]);
             value_type amplitude, dSH_del, dSH_daz, d2SH_del2, d2SH_deldaz, d2SH_daz2;
             derivatives (sh, lmax, el, az, amplitude, dSH_del, dSH_daz, d2SH_del2, d2SH_deldaz, d2SH_daz2, precomputer);
 
@@ -536,7 +537,7 @@ namespace MR
 
             value_type dSH_dt = daz*dSH_daz + del*dSH_del;
             value_type d2SH_dt2 = daz*daz*d2SH_daz2 + 2.0*daz*del*d2SH_deldaz + del*del*d2SH_del2;
-            value_type dt = d2SH_dt2 ? (-dSH_dt / d2SH_dt2) : 0.0;
+            value_type dt = d2SH_dt2 ? (-dSH_dt / d2SH_dt2) : MAX_DIR_CHANGE;
 
             if (dt < 0.0) dt = -dt;
             if (dt > MAX_DIR_CHANGE) dt = MAX_DIR_CHANGE;
@@ -595,7 +596,7 @@ namespace MR
           else {
             Eigen::Matrix<value_type,Eigen::Dynamic,1,0,64> buf (lmax+1);
             for (int m = 0; m <= lmax; m++) {
-              Legendre::Plm_sph (buf, lmax, m, cel);
+              Legendre::Plm_sph (buf, lmax, m, cel, sel);
               for (int l = ( (m&1) ?m+1:m); l <= lmax; l+=2)
                 AL[index_mpos (l,m)] = buf[l];
             }
