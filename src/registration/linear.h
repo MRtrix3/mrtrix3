@@ -515,8 +515,56 @@ namespace MR
               INFO ("registration stage running...");
               for (auto stage_iter = 1U; stage_iter <= stage.stage_iterations; ++stage_iter) {
                 if (stage.gd_max_iter > 0 and stage.optimisers[stage_iter - 1] == OptimiserAlgoType::bbgd) {
+                  //CONF option: RegBBGDStepSize
+                  //CONF default: legacy
+                  //CONF Linear registration: selects the expression used by the Barzilai-Borwein
+                  //CONF gradient descent optimiser ("bbgd", the default optimiser) to derive its
+                  //CONF step size from the successive parameter and gradient differences of the
+                  //CONF preceding two accepted iterations. Recognised values are "short" and
+                  //CONF "long" (the two canonical Barzilai-Borwein steps), and "legacy" (the step
+                  //CONF size used throughout the 3.0.x series, the unsigned magnitude shared by
+                  //CONF "short" and "long" when their local curvature estimate is non-positive).
+                  //CONF Every value other than "legacy" substitutes that shared always-positive
+                  //CONF step magnitude whenever the local curvature estimate is non-positive,
+                  //CONF rather than propose a step of indeterminate sign.
+                  const std::string bbgd_step_size_str = File::Config::get ("RegBBGDStepSize", "legacy");
+                  Math::bbgd_step_size_t bbgd_step_size;
+                  if (bbgd_step_size_str == "legacy")
+                    bbgd_step_size = Math::bbgd_step_size_t::LEGACY;
+                  else if (bbgd_step_size_str == "short")
+                    bbgd_step_size = Math::bbgd_step_size_t::SHORT;
+                  else if (bbgd_step_size_str == "long")
+                    bbgd_step_size = Math::bbgd_step_size_t::LONG;
+                  else
+                    throw Exception ("unrecognised value \"" + bbgd_step_size_str + "\" for config option RegBBGDStepSize"
+                                      " (expected one of: legacy, short, long)");
                   Math::GradientDescentBB<Metric::Evaluate<MetricType, ParamType>, typename TransformType::UpdateType>
-                  optim (evaluate, *transform.get_gradient_descent_updator());
+                  optim (evaluate, bbgd_step_size, *transform.get_gradient_descent_updator());
+                  //CONF option: RegBBGDGradientPrecision
+                  //CONF default: 1e-10
+                  //CONF Linear registration: relative size, with respect to the image gradient
+                  //CONF itself, below which the difference between the gradients of two
+                  //CONF successive iterations is taken to be unresolved. Each such gradient is a
+                  //CONF sum over the contributing voxels, so their difference cannot be resolved
+                  //CONF below the rounding error those summations accumulate; where it is not,
+                  //CONF the Barzilai-Borwein gradient descent optimiser ("bbgd", the default
+                  //CONF optimiser) retains the step size of the preceding iteration rather than
+                  //CONF derive a new one from it.
+                  optim.set_gradient_precision (File::Config::get_float ("RegBBGDGradientPrecision",
+                                                                          Math::bbgd_default_gradient_precision));
+                  //CONF option: RegBBGDStepDamping
+                  //CONF default: 0.5
+                  //CONF Linear registration: weight given to the step size of the preceding
+                  //CONF iteration of the Barzilai-Borwein gradient descent optimiser ("bbgd",
+                  //CONF the default optimiser) when blended geometrically with each newly
+                  //CONF derived step size. Successive Barzilai-Borwein step sizes are each
+                  //CONF derived from two iterations alone and commonly alternate over orders of
+                  //CONF magnitude, which amplifies perturbations as small as floating-point
+                  //CONF rounding into a materially different registration; this damping
+                  //CONF attenuates that alternation. Must lie in the range [0, 1); a value of
+                  //CONF 0.0 adopts each derived step size outright and so disables the damping.
+                  optim.set_step_damping (File::Config::get_float ("RegBBGDStepDamping",
+                                                                    Math::bbgd_default_step_damping));
                   optim.be_verbose (analyse_descent);
                   optim.precondition (optimiser_weights);
                   optim.run (stage.gd_max_iter, grad_tolerance, analyse_descent ? std::cout.rdbuf() : log_stream);

@@ -11,5 +11,6 @@ mrfilter dwi.mif gradient -stdev 1.5,2.5,3.5 - | testing_diff_image - mrfilter/o
 mrfilter dwi.mif gradient -stdev 1.5,2.5,3.5 -magnitude - | testing_diff_image - mrfilter/out15.mif -image $(mrcalc dwi_mean.mif -abs 1e-5 -mult - | mrfilter - smooth -)
 mrfilter dwi.mif gradient -stdev 1.5,2.5,3.5 -scanner  - | testing_diff_image - mrfilter/out16.mif -image $(mrcalc dwi_mean.mif -abs 1e-5 -mult - | mrfilter - smooth -)
 mrfilter dwi.mif gradient -stdev 1.5,2.5,3.5 -magnitude -scanner - | testing_diff_image - mrfilter/out17.mif -image $(mrcalc dwi_mean.mif -abs 1e-5 -mult - | mrfilter - smooth -)
+mrfilter oblique_anisotropic/ramp_oblique.nii.gz gradient -stdev 0 -scanner - | testing_diff_image - oblique_anisotropic/ramp_oblique_gradient.nii.gz -abs 1e-4
 testing_diff_image $(mrmath mrfilter/out14.mif  mrfilter/out14.mif product - | mrmath - sum -axis 3 - | mrconvert - -axes 0,1,2,4 - )  $(mrmath mrfilter/out15.mif mrfilter/out15.mif product - ) -frac 1e-5
 testing_diff_image $(mrmath mrfilter/out16.mif  mrfilter/out16.mif product - | mrmath - sum -axis 3 - | mrconvert - -axes 0,1,2,4 - )  $(mrmath mrfilter/out17.mif mrfilter/out17.mif product - ) -frac 1e-5
