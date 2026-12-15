@@ -11,6 +11,9 @@ name: C++ Coverage Analysis
 # do not change the artifact name or its layout without updating that repository.
 # GUI code is not compiled, and is therefore absent from the report rather than shown as uncovered;
 # GPU code is disabled, as it cannot execute on GitHub-hosted runners.
+# To fit within the GitHub runtime limit, code is compiled with -O1,
+# and Eigen's internal assertions are disabled (EIGEN_NO_DEBUG);
+# MRtrix3's own NDEBUG-dependent code is still compiled and measured.
 
 on:
   workflow_dispatch:
@@ -67,7 +70,7 @@ jobs:
         -D MRTRIX_BUILD_TESTS=ON
         -D MRTRIX_BUILD_GUI=OFF
         -D MRTRIX_ENABLE_GPU=OFF
-        -D CMAKE_CXX_FLAGS="--coverage"
+        -D CMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic -fprofile-exclude-files=_deps/ -O1 -DEIGEN_NO_DEBUG"
 
     - name: build
       id: build
@@ -84,17 +87,17 @@ jobs:
     - name: CLI tests
       id: cli
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: cd build && ctest -L cli --output-on-failure
+      run: cd build && ctest -L cli --output-on-failure --parallel 4
 
     - name: Integration tests
       id: integration
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: cd build && ctest -L integration --output-on-failure
+      run: cd build && ctest -L integration --output-on-failure --parallel 4
 
     - name: Binary tests
       id: binary
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: cd build && ctest -L binary --output-on-failure
+      run: cd build && ctest -L binary --output-on-failure --parallel 4
 
     # One pass over the coverage data writes every report format;
     # the text report goes to the log
@@ -104,6 +107,7 @@ jobs:
       run: |
         mkdir -p report
         gcovr ${{ github.workspace }}/build \
+          -j 4 \
           --root ${{ github.workspace }} \
           --exclude ${{ github.workspace }}/build \
           --gcov-ignore-parse-errors=negative_hits.warn \
@@ -152,6 +156,8 @@ jobs:
           'workflow_commit': env['GITHUB_SHA'],
           'configuration': {
             'build_type': cache.get('CMAKE_BUILD_TYPE'),
+            'cxx_flags': ' '.join(filter(None, (cache.get('CMAKE_CXX_FLAGS'),
+                                               cache.get('CMAKE_CXX_FLAGS_' + cache.get('CMAKE_BUILD_TYPE', '').upper())))),
             'gui': cache.get('MRTRIX_BUILD_GUI'),
             'gpu': cache.get('MRTRIX_ENABLE_GPU'),
             'compiler': version([cache['CMAKE_CXX_COMPILER'], '--version']),
@@ -176,7 +182,8 @@ jobs:
           f.write('\n'.join([
             f'## C++ coverage of `dev` @ `{meta["commit"][:9]}`',
             '',
-            f'Commit date: {meta["commit_date"]}; configuration: {config["build_type"]}, '
+            f'Commit date: {meta["commit_date"]}; configuration: {config["build_type"]} '
+            f'(`{config["cxx_flags"]}`), '
             f'GUI {config["gui"]}, GPU {config["gpu"]}; {config["compiler"]}',
             '',
             *rows,
