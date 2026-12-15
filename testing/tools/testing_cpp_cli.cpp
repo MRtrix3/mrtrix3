@@ -152,22 +152,22 @@ void run() {
     CONSOLE("-choice: " + str(opt[0][0]));
   opt = get_options("file_in");
   if (!opt.empty())
-    CONSOLE("-file_in: " + str(opt[0][0]));
+    CONSOLE("-file_in: " + str(opt[0][0].as_path()));
   opt = get_options("file_out");
   if (!opt.empty())
-    CONSOLE("-file_out: " + str(opt[0][0]));
+    CONSOLE("-file_out: " + str(opt[0][0].as_path()));
   opt = get_options("dir_in");
   if (!opt.empty())
-    CONSOLE("-dir_in: " + str(opt[0][0]));
+    CONSOLE("-dir_in: " + str(opt[0][0].as_path()));
   opt = get_options("dir_out");
   if (!opt.empty())
-    CONSOLE("-dir_out: " + str(opt[0][0]));
+    CONSOLE("-dir_out: " + str(opt[0][0].as_path()));
   opt = get_options("tracks_in");
   if (!opt.empty())
-    CONSOLE("-tracks_in: " + str(opt[0][0]));
+    CONSOLE("-tracks_in: " + str(opt[0][0].as_path()));
   opt = get_options("tracks_out");
   if (!opt.empty())
-    CONSOLE("-tracks_out: " + str(opt[0][0]));
+    CONSOLE("-tracks_out: " + str(opt[0][0].as_path()));
 
   opt = get_options("any");
   if (!opt.empty())
