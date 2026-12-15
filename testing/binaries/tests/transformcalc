@@ -2,4 +2,52 @@ transformcalc moving2templateFSL.txt transformcalc/out.txt average tmp.txt -forc
 transformcalc transformcalc/out.txt moving2templateFSL.txt average tmp2.txt -force && testing_diff_matrix tmp.txt tmp2.txt -abs 1e-3
 transformcalc moving2templateFSL.txt moving2template.txt 1 interpolate tmp.txt -force && testing_diff_matrix tmp.txt moving2template.txt -abs 1e-3
 transformcalc moving2templateFSL.txt moving2template.txt 0 interpolate tmp.txt -force && testing_diff_matrix tmp.txt moving2templateFSL.txt -abs 1e-3
-transformcalc template.mif.gz dwi_mean.mif header tmp.txt -force && testing_diff_matrix tmp.txt transformcalc/out3.txt -abs 1e-3
+# "header": the output transform L, applied to the header of the first image (mrtransform without -template: T_out = inverse(L) * T_in),
+#   must place that image onto exactly the voxel grid of the second image.
+#   Where the second image was produced from the first using "mrtransform -linear L", that L must be recovered
+#   (tolerance 1e-4: precision with which image formats store the transform, e.g. single precision for NIfTI);
+#   otherwise, applying L to the first image and reslicing the result onto the grid of the second image
+#   with nearest-neighbour interpolation must reproduce the second image exactly.
+# Images whose voxel grids have different numbers of voxels (96x96x60 and 6x8x9): no such transform exists
+! transformcalc template.mif.gz dwi_mean.mif header tmp.txt -force 2> tmperr.txt && grep -q "do not have the same numbers of voxels" tmperr.txt
+# The same image, stored as NIfTI (which reverses image axes 0 and 1 here) or with different strides:
+#   the identity, irrespective of the realignment of image axes upon loading
+mrconvert dwi_mean.mif tmp.nii -force && transformcalc dwi_mean.mif tmp.nii header tmp.txt -force && testing_diff_matrix tmp.txt identity.txt -abs 1e-4 && transformcalc dwi_mean.mif tmp.nii header tmp.txt -force -config RealignTransform false && testing_diff_matrix tmp.txt identity.txt -abs 1e-4
+mrconvert dwi_mean.mif -strides -3,2,-1 tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force && testing_diff_matrix tmp.txt identity.txt -abs 1e-4
+# A 17 degree rotation about z, with the result stored as .mif and as NIfTI (which stores the voxels in a different order)
+mrtransform dwi_mean.mif -linear rotatez.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force && testing_diff_matrix tmp.txt rotatez.txt -abs 1e-4
+mrtransform dwi_mean.mif -linear rotatez.txt tmp.nii -force && transformcalc dwi_mean.mif tmp.nii header tmp.txt -force && testing_diff_matrix tmp.txt rotatez.txt -abs 1e-4
+# The same rotation, applied to an image that was first made oblique by 40 degrees about z (header only):
+#   image axes 0 and 1 move across the 45 degree boundary relative to the scanner axes
+printf '0.766044443118978 0.642787609686539 0 0\n-0.642787609686539 0.766044443118978 0 0\n0 0 1 0\n0 0 0 1\n' > tmpoblique.txt && mrtransform dwi_mean.mif -linear tmpoblique.txt tmp.mif -force && mrtransform tmp.mif -linear rotatez.txt tmp2.mif -force && transformcalc tmp.mif tmp2.mif header tmp.txt -force && testing_diff_matrix tmp.txt rotatez.txt -abs 1e-4
+# A 90 degree rotation about z with translation [10 -20 5]: recovered exactly, without any warning
+printf '0 -1 0 10\n1 0 0 -20\n0 0 1 5\n0 0 0 1\n' > tmprotate.txt && mrtransform dwi_mean.mif -linear tmprotate.txt tmp.mif -force && [ -z "$(transformcalc dwi_mean.mif tmp.mif header tmpnowarn.txt 2>&1)" ] && testing_diff_matrix tmpnowarn.txt tmprotate.txt -abs 1e-4
+# A 120 degree rotation about x with translation [5 -3 2]
+printf '1 0 0 5\n0 -0.5 -0.866025403784439 -3\n0 0.866025403784439 -0.5 2\n0 0 0 1\n' > tmprotate.txt && mrtransform dwi_mean.mif -linear tmprotate.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force && testing_diff_matrix tmp.txt tmprotate.txt -abs 1e-4
+# Image axes 0 and 1 exchanged in the image data (mrconvert -axes 1,0,2 retains the header transform, and so reflects the image in scanner space):
+#   the recorded correspondence of image axes must be that exchange; the transform must reproduce that image from the original;
+#   and the same transform must be recovered from the identical image produced instead by modifying the header of the original
+mrconvert dwi_mean.mif -axes 1,0,2 tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force && grep -q "axes: 1,0,2" tmp.txt && mrtransform dwi_mean.mif -linear tmp.txt tmp2.mif -force && mrtransform tmp2.mif -template tmp.mif -interp nearest tmp3.mif -force && testing_diff_image tmp3.mif tmp.mif && transformcalc dwi_mean.mif tmp2.mif header tmp4.txt -force && testing_diff_matrix tmp4.txt tmp.txt -abs 1e-4
+# As above, for a 90 degree rotation of the image data (image axes 0 and 1 exchanged, then axis 0 reversed)
+mrconvert dwi_mean.mif -axes 1,0,2 tmp1.mif -force && mrconvert tmp1.mif -coord 0 7:-1:0 tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force && grep -q "axes: 1,0,2" tmp.txt && mrtransform dwi_mean.mif -linear tmp.txt tmp2.mif -force && mrtransform tmp2.mif -template tmp.mif -interp nearest tmp3.mif -force && testing_diff_image tmp3.mif tmp.mif && transformcalc dwi_mean.mif tmp2.mif header tmp4.txt -force && testing_diff_matrix tmp4.txt tmp.txt -abs 1e-4
+# Header-only reversal of image axis 0 (mrtransform -flip 0): the image is mirrored onto the identical voxel grid;
+#   this must be recovered as a reflection (negative determinant), not as the identity
+mrtransform dwi_mean.mif -flip 0 tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force && mrtransform dwi_mean.mif -linear tmp.txt tmp2.mif -force && mrtransform tmp2.mif -template tmp.mif -interp nearest tmp3.mif -force && testing_diff_image tmp3.mif tmp.mif && transformcalc tmp.txt decompose tmp4.txt -force && grep -q "jacobian_det: -" tmp4.txt
+# Equal numbers of voxels along image axes 0 and 1 (6x6x9), 60 degree rotation about z with translation [5 -3 2]:
+#   header information alone cannot distinguish this from a -30 degree rotation with exchanged axes; the image data can
+mrconvert dwi_mean.mif -coord 1 1:6 tmp.mif -force && printf '0.5 -0.866025403784439 0 5\n0.866025403784439 0.5 0 -3\n0 0 1 2\n0 0 0 1\n' > tmprotate.txt && mrtransform tmp.mif -linear tmprotate.txt tmp2.mif -force && transformcalc tmp.mif tmp2.mif header tmp.txt -force && testing_diff_matrix tmp.txt tmprotate.txt -abs 1e-4
+# Uniform image data: all 8 transformations are compatible with the image data;
+#   a warning must be issued, and the transformation involving the smallest rotation selected
+mrcalc dwi_mean.mif 0 -mult 1 -add tmp.mif -force && mrtransform tmp.mif -linear rotatez.txt tmp2.mif -force && transformcalc tmp.mif tmp2.mif header tmp.txt -force 2>&1 | grep "correspond under 8 different transformations" && testing_diff_matrix tmp.txt rotatez.txt -abs 1e-4
+# Second image not a copy of the first with modified header (resliced onto the voxel grid of the first image):
+#   a warning must be issued, and the selection made on header information only (here the identity)
+mrtransform dwi_mean.mif -linear rotatez.txt -template dwi_mean.mif tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2>&1 | grep "do not correspond" && testing_diff_matrix tmp.txt identity.txt -abs 1e-4
+# Transformations that are not rigid-body: a warning must be issued naming each component (above: none for rigid-body transformations),
+#   and the transformation recovered; a reflection (header-only reversal of image axis 0), isotropic scaling, and shear
+mrtransform dwi_mean.mif -flip 0 tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2> tmperr.txt && grep -q "not a rigid-body transformation; it involves a reflection" tmperr.txt && ! grep -q "scaling:\|shear:" tmperr.txt
+printf '1.2 0 0 5\n0 1.2 0 -3\n0 0 1.2 2\n0 0 0 1\n' > tmpaffine.txt && mrtransform dwi_mean.mif -linear tmpaffine.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2> tmperr.txt && grep -q "not a rigid-body transformation; it involves scaling: voxel spacing changed by factors 0.8333[0-9]*,0.8333[0-9]*,0.8333[0-9]* " tmperr.txt && ! grep -q "reflection\|shear:" tmperr.txt && testing_diff_matrix tmp.txt tmpaffine.txt -abs 1e-4
+printf '1 0.2 0 5\n0 1 0 -3\n0 0 1 2\n0 0 0 1\n' > tmpaffine.txt && mrtransform dwi_mean.mif -linear tmpaffine.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2> tmperr.txt && grep -q "not a rigid-body transformation; it involves .*shear: angles between spatial axes changed by" tmperr.txt && testing_diff_matrix tmp.txt tmpaffine.txt -abs 1e-4
+# -candidates: for distinct image sizes along all three axes, all 8 compatible transformations are exported,
+#   exactly one of which matches the image data
+mrtransform dwi_mean.mif -linear rotatez.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -candidates tmpc.txt -force && [ "$(grep -c 'image data match:' tmpc.txt)" = 8 ] && [ "$(grep -c 'image data match: yes' tmpc.txt)" = 1 ] && grep -q "(selected): .*rigid-body: yes; image data match: yes" tmpc.txt
+! transformcalc rotatez.txt invert tmp.txt -candidates tmpc.txt -force 2> tmperr.txt && grep -q "applies only to the header operation" tmperr.txt
