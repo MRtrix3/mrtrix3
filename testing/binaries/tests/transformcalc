@@ -42,7 +42,12 @@ mrcalc dwi_mean.mif 0 -mult 1 -add tmp.mif -force && mrtransform tmp.mif -linear
 # Second image not a copy of the first with modified header (resliced onto the voxel grid of the first image):
 #   a warning must be issued, and the selection made on header information only (here the identity)
 mrtransform dwi_mean.mif -linear rotatez.txt -template dwi_mean.mif tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2>&1 | grep "do not correspond" && testing_diff_matrix tmp.txt identity.txt -abs 1e-4
+# Transformations that are not rigid-body: a warning must be issued naming each component (above: none for rigid-body transformations),
+#   and the transformation recovered; a reflection (header-only reversal of image axis 0), isotropic scaling, and shear
+mrtransform dwi_mean.mif -flip 0 tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2> tmperr.txt && grep -q "not a rigid-body transformation; it involves a reflection" tmperr.txt && ! grep -q "scaling:\|shear:" tmperr.txt
+printf '1.2 0 0 5\n0 1.2 0 -3\n0 0 1.2 2\n0 0 0 1\n' > tmpaffine.txt && mrtransform dwi_mean.mif -linear tmpaffine.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2> tmperr.txt && grep -q "not a rigid-body transformation; it involves scaling: voxel spacing changed by factors 0.8333[0-9]*,0.8333[0-9]*,0.8333[0-9]* " tmperr.txt && ! grep -q "reflection\|shear:" tmperr.txt && testing_diff_matrix tmp.txt tmpaffine.txt -abs 1e-4
+printf '1 0.2 0 5\n0 1 0 -3\n0 0 1 2\n0 0 0 1\n' > tmpaffine.txt && mrtransform dwi_mean.mif -linear tmpaffine.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -force 2> tmperr.txt && grep -q "not a rigid-body transformation; it involves .*shear: angles between spatial axes changed by" tmperr.txt && testing_diff_matrix tmp.txt tmpaffine.txt -abs 1e-4
 # -candidates: for distinct image sizes along all three axes, all 8 compatible transformations are exported,
 #   exactly one of which matches the image data
-mrtransform dwi_mean.mif -linear rotatez.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -candidates tmpc.txt -force && [ "$(grep -c 'image data match:' tmpc.txt)" = 8 ] && [ "$(grep -c 'image data match: yes' tmpc.txt)" = 1 ]
+mrtransform dwi_mean.mif -linear rotatez.txt tmp.mif -force && transformcalc dwi_mean.mif tmp.mif header tmp.txt -candidates tmpc.txt -force && [ "$(grep -c 'image data match:' tmpc.txt)" = 8 ] && [ "$(grep -c 'image data match: yes' tmpc.txt)" = 1 ] && grep -q "(selected): .*rigid-body: yes; image data match: yes" tmpc.txt
 ! transformcalc rotatez.txt invert tmp.txt -candidates tmpc.txt -force 2> tmperr.txt && grep -q "applies only to the header operation" tmperr.txt

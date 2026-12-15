@@ -91,8 +91,12 @@ void usage ()
              "If the image data do not correspond under exactly one of these transformations "
              "(e.g. if the image data were modified, or are uniform or symmetric), "
              "a warning is issued, and the selection is based on header information only, "
-             "preferring a transformation that is rigid, does not involve a reflection, "
+             "preferring a transformation that involves no scaling or shear, does not involve a reflection, "
              "and involves the smallest rotation and then the smallest translation. "
+             "A warning is also issued if the selected transformation is not a rigid-body transformation, "
+             "i.e. if it involves scaling (a change in voxel spacing), shear (a change in the angles between image axes), "
+             "or a reflection (negative determinant); "
+             "unless intended, this may indicate inappropriate processing of either image. "
              "The chosen correspondence between image axes is recorded in the output file: "
              "for each spatial axis of the modified image, the corresponding axis of the original image (\"axes\"; "
              "as for option -axes of mrconvert, with axes ordered as reported by mrinfo), "
@@ -142,21 +146,41 @@ class GridCorrespondence { MEMALIGN(GridCorrespondence)
     // Transformation that, applied to the header of the first image, places it onto the voxel grid of the second
     transform_type transform;
     default_type determinant, rotation, translation;
-    bool rigid, data_match;
+    // The transformation maps each spatial axis of the voxel grid of the first image
+    //   (voxel spacing times direction, reversed where flipped) onto the corresponding axis of the second;
+    //   it is rigid-body if and only if it changes neither the lengths of these axis vectors (scaling),
+    //   nor the angles between them (shear), nor their handedness (reflection; negative determinant)
+    // Scaling: ratio of voxel spacing of the second image to that of the corresponding axis of the first image,
+    //   for each spatial axis of the second image
+    std::array<default_type, 3> scaling;
+    // Shear: change in the angle (in degrees) between spatial axes of the second image
+    //   (pairs 0-1, 0-2, 1-2) relative to that between the corresponding axes of the first image
+    std::array<default_type, 3> shear;
+    bool isometric, data_match;
+
+    bool scaled() const {
+      return std::any_of (scaling.begin(), scaling.end(), [] (const default_type s) { return abs (s - 1.0) > scaling_tolerance; });
+    }
+    bool sheared() const {
+      return std::any_of (shear.begin(), shear.end(), [] (const default_type a) { return abs (a) > shear_tolerance; });
+    }
+    bool reflected() const { return determinant < 0.0; }
+    bool rigid() const { return isometric && !reflected(); }
 
     // Plausibility based on header information only:
-    //   rigid before non-rigid, no reflection before reflection, then smallest rotation, then smallest translation
+    //   no scaling or shear before scaling or shear, no reflection before reflection,
+    //   then smallest rotation, then smallest translation
     bool more_plausible (const GridCorrespondence& that) const {
-      if (rigid != that.rigid)
-        return rigid;
-      if ((determinant > 0.0) != (that.determinant > 0.0))
-        return determinant > 0.0;
+      if (isometric != that.isometric)
+        return isometric;
+      if (reflected() != that.reflected())
+        return !reflected();
       if (abs (rotation - that.rotation) > rotation_tolerance)
         return rotation < that.rotation;
       return translation < that.translation;
     }
     bool equally_plausible (const GridCorrespondence& that) const {
-      return rigid == that.rigid && (determinant > 0.0) == (that.determinant > 0.0)
+      return isometric == that.isometric && reflected() == that.reflected()
           && abs (rotation - that.rotation) <= rotation_tolerance;
     }
 
@@ -166,14 +190,78 @@ class GridCorrespondence { MEMALIGN(GridCorrespondence)
     std::string flips_string() const {
       return str(int(flips[0])) + "," + str(int(flips[1])) + "," + str(int(flips[2]));
     }
+    std::string scaling_string() const {
+      return str(scaling[0], 6) + "," + str(scaling[1], 6) + "," + str(scaling[2], 6);
+    }
+    std::string shear_string() const {
+      return str(shear[0], 4) + "," + str(shear[1], 4) + "," + str(shear[2], 4);
+    }
 
     static constexpr default_type rotation_tolerance = 1e-6;
+    // Tolerances comparable to those for the detection of non-orthonormal linear transforms elsewhere
+    //   (e.g. mrtransform: 1e-3 on the entries of M^T M, i.e. ~0.06 degrees between axes);
+    //   well above the precision with which image formats store voxel spacings and header transforms
+    //   (single precision for NIfTI)
+    static constexpr default_type scaling_tolerance = 1e-3;
+    static constexpr default_type shear_tolerance = 0.05; // degrees
 };
 constexpr default_type GridCorrespondence::rotation_tolerance;
+constexpr default_type GridCorrespondence::scaling_tolerance;
+constexpr default_type GridCorrespondence::shear_tolerance;
 
 
 
-// All correspondences under which the voxel grids of two images coincide
+// The correspondence in which spatial axis j of the second image corresponds to spatial axis axes[j] of the first image,
+//   reversed if bit j of flip_bits is set; the resulting transformation places the first image onto the voxel grid
+//   of the second only if the numbers of voxels agree (first.size (axes[j]) == second.size (j))
+GridCorrespondence grid_correspondence (const Header& first, const Header& second,
+                                        const std::array<size_t, 3>& axes, const size_t flip_bits)
+{
+  GridCorrespondence C;
+  C.axes = axes;
+  // Map from voxel indices of the second image to voxel indices of the first image
+  transform_type second2first;
+  second2first.matrix().setZero();
+  for (size_t axis = 0; axis != 3; ++axis) {
+    C.flips[axis] = flip_bits & (1u << axis);
+    second2first (axes[axis], axis) = C.flips[axis] ? -1.0 : 1.0;
+    second2first (axes[axis], 3) = C.flips[axis] ? default_type (second.size (axis) - 1) : 0.0;
+  }
+  C.transform = Transform (first).voxel2scanner * second2first * Transform (second).scanner2voxel;
+  const Eigen::Matrix3d M = C.transform.linear();
+  C.determinant = M.determinant();
+  // Axis vectors of the two voxel grids in scanner space (columns), in the order of the axes of the second image;
+  //   the transformation maps those of the first image onto those of the second
+  const Eigen::Matrix3d first_axes = Transform (first).voxel2scanner.linear() * second2first.linear();
+  const Eigen::Matrix3d second_axes = Transform (second).voxel2scanner.linear();
+  for (size_t axis = 0; axis != 3; ++axis)
+    C.scaling[axis] = second_axes.col (axis).norm() / first_axes.col (axis).norm();
+  auto angle = [] (const Eigen::Matrix3d& axes, const size_t a, const size_t b) {
+    const default_type cosine = axes.col (a).dot (axes.col (b)) / (axes.col (a).norm() * axes.col (b).norm());
+    return std::acos (std::max (-1.0, std::min (1.0, cosine))) * 180.0 / Math::pi;
+  };
+  const std::array<std::array<size_t, 2>, 3> pairs ({{ {{0, 1}}, {{0, 2}}, {{1, 2}} }});
+  for (size_t n = 0; n != 3; ++n)
+    C.shear[n] = angle (second_axes, pairs[n][0], pairs[n][1]) - angle (first_axes, pairs[n][0], pairs[n][1]);
+  // Scaling or shear arise for instance where axes with unequal voxel spacings are exchanged
+  C.isometric = !C.scaled() && !C.sheared();
+  Eigen::JacobiSVD<Eigen::Matrix3d> svd (M, Eigen::ComputeFullU | Eigen::ComputeFullV);
+  // Rotational component, excluding any reflection
+  Eigen::Matrix3d R = svd.matrixU() * svd.matrixV().transpose();
+  if (R.determinant() < 0.0)
+    R = -R;
+  C.rotation = std::acos (std::max (-1.0, std::min (1.0, 0.5 * (R.trace() - 1.0))));
+  C.translation = C.transform.translation().norm();
+  C.data_match = false;
+  return C;
+}
+
+
+
+// All correspondences under which the voxel grids of two images coincide:
+//   for any signed permutation of the spatial axes under which the numbers of voxels agree,
+//   there is exactly one (affine) transformation that places the voxel grid of the first image onto that of the second;
+//   differences in voxel spacing do not preclude a correspondence, but make its transformation non-rigid
 vector<GridCorrespondence> grid_correspondences (const Header& first, const Header& second)
 {
   vector<GridCorrespondence> result;
@@ -183,40 +271,63 @@ vector<GridCorrespondence> grid_correspondences (const Header& first, const Head
     if (first.size (axis) != second.size (axis))
       return result;
   }
-  const transform_type first_voxel2scanner = Transform (first).voxel2scanner;
-  const transform_type second_scanner2voxel = Transform (second).scanner2voxel;
   std::array<size_t, 3> axes ({0, 1, 2});
   do {
     if (first.size (axes[0]) != second.size (0) || first.size (axes[1]) != second.size (1) || first.size (axes[2]) != second.size (2))
       continue;
-    for (size_t flip_bits = 0; flip_bits != 8; ++flip_bits) {
-      GridCorrespondence C;
-      C.axes = axes;
-      // Map from voxel indices of the second image to voxel indices of the first image
-      transform_type second2first;
-      second2first.matrix().setZero();
-      for (size_t axis = 0; axis != 3; ++axis) {
-        C.flips[axis] = flip_bits & (1u << axis);
-        second2first (axes[axis], axis) = C.flips[axis] ? -1.0 : 1.0;
-        second2first (axes[axis], 3) = C.flips[axis] ? default_type (second.size (axis) - 1) : 0.0;
-      }
-      C.transform = first_voxel2scanner * second2first * second_scanner2voxel;
-      const Eigen::Matrix3d M = C.transform.linear();
-      C.determinant = M.determinant();
-      Eigen::JacobiSVD<Eigen::Matrix3d> svd (M, Eigen::ComputeFullU | Eigen::ComputeFullV);
-      C.rigid = (svd.singularValues().array() - 1.0).abs().maxCoeff() < 1e-3;
-      // Rotational component, excluding any reflection
-      Eigen::Matrix3d R = svd.matrixU() * svd.matrixV().transpose();
-      if (R.determinant() < 0.0)
-        R = -R;
-      C.rotation = std::acos (std::max (-1.0, std::min (1.0, 0.5 * (R.trace() - 1.0))));
-      C.translation = C.transform.translation().norm();
-      C.data_match = false;
-      result.push_back (C);
-    }
+    for (size_t flip_bits = 0; flip_bits != 8; ++flip_bits)
+      result.push_back (grid_correspondence (first, second, axes, flip_bits));
   } while (std::next_permutation (axes.begin(), axes.end()));
   return result;
 }
+
+
+
+#ifndef NDEBUG
+// Debug check of grid_correspondences(), by means independent of its construction:
+//   for each of the 48 signed permutations of the spatial axes, the transformation is applied to the header
+//   of the first image (as by mrtransform without -template: T_out = inverse(L) * T_in),
+//   and its spatial axes are then permuted and reversed as per the correspondence (Header::shuffle_axes(),
+//   which leaves the voxel grid in scanner space unaltered) such that its voxel indices are those of the second image;
+//   the result must have exactly the voxel grid of the second image (voxel_grids_match_in_scanner_space())
+//   if and only if the correspondence was admitted as a candidate
+void verify_grid_correspondences (const Header& first, const Header& second, const vector<GridCorrespondence>& candidates)
+{
+  const bool other_axes_match = first.ndim() == second.ndim() && (first.ndim() == 3 || dimensions_match (first, second, 3, first.ndim()));
+  Eigen::IOFormat fmt (Eigen::FullPrecision, 0, ", ", "\n", "[", "]");
+  size_t num_matches = 0;
+  std::array<size_t, 3> axes ({0, 1, 2});
+  do {
+    for (size_t flip_bits = 0; flip_bits != 8; ++flip_bits) {
+      const GridCorrespondence C = grid_correspondence (first, second, axes, flip_bits);
+      Header H (first);
+      H.transform() = C.transform.inverse() * first.transform();
+      Axes::Shuffle shuffle;
+      for (size_t axis = 0; axis != 3; ++axis) {
+        shuffle.permutations[axis] = axes[axis];
+        shuffle.flips[axes[axis]] = C.flips[axis];
+      }
+      H.shuffle_axes (shuffle);
+      const bool grids_match = other_axes_match && voxel_grids_match_in_scanner_space (H, second);
+      const bool admitted = std::any_of (candidates.begin(), candidates.end(), [&] (const GridCorrespondence& candidate) {
+        return candidate.axes == C.axes && candidate.flips == C.flips;
+      });
+      if (grids_match != admitted)
+        throw Exception ("Internal error in transformcalc header operation: correspondence with axes " + C.axes_string()
+                         + ", flips " + C.flips_string() + " " + (admitted ? "admitted as candidate" : "not admitted as candidate")
+                         + ", but voxel grid of first image after transformation and reindexing "
+                         + (grids_match ? "matches" : "does not match") + " that of second image:\n"
+                         + str(H.transform().matrix().format (fmt)) + "\n(voxel spacing " + str(H.spacing(0)) + "," + str(H.spacing(1)) + "," + str(H.spacing(2))
+                         + "; size " + str(H.size(0)) + "," + str(H.size(1)) + "," + str(H.size(2)) + ")\nvs\n"
+                         + str(second.transform().matrix().format (fmt)) + "\n(voxel spacing " + str(second.spacing(0)) + "," + str(second.spacing(1)) + "," + str(second.spacing(2))
+                         + "; size " + str(second.size(0)) + "," + str(second.size(1)) + "," + str(second.size(2)) + ")");
+      num_matches += grids_match;
+    }
+  } while (std::next_permutation (axes.begin(), axes.end()));
+  DEBUG ("Voxel grids verified to coincide in scanner space for " + str(num_matches) + " of 48 signed permutations of the spatial axes, "
+         "as per the " + str(candidates.size()) + " candidate correspondences");
+}
+#endif
 
 
 
@@ -278,7 +389,8 @@ void save_grid_correspondences (const vector<GridCorrespondence>& candidates, co
     out << "# candidate " << n+1 << " of " << candidates.size() << (n ? "" : " (selected)") << ": "
         << "axes: " << C.axes_string() << "; flips: " << C.flips_string() << "; "
         << "determinant: " << C.determinant << "; rotation (excluding any reflection): " << C.rotation * 180.0 / Math::pi << " degrees; "
-        << "rigid: " << (C.rigid ? "yes" : "no") << "; image data match: " << (C.data_match ? "yes" : "no") << "\n";
+        << "scaling: " << C.scaling_string() << "; shear (degrees): " << C.shear_string() << "; "
+        << "rigid-body: " << (C.rigid() ? "yes" : "no") << "; image data match: " << (C.data_match ? "yes" : "no") << "\n";
     out << C.transform.matrix().format (fmt) << "0 0 0 1\n";
   }
 }
@@ -395,6 +507,9 @@ void run ()
       if (first_header.ndim() < 3 || second_header.ndim() < 3)
         throw Exception ("header operation requires images with at least three dimensions");
       vector<GridCorrespondence> candidates = grid_correspondences (first_header, second_header);
+#ifndef NDEBUG
+      verify_grid_correspondences (first_header, second_header, candidates);
+#endif
       if (candidates.empty())
         throw Exception ("Images \"" + first_header.name() + "\" and \"" + second_header.name() + "\" "
                          "do not have the same numbers of voxels along their spatial axes (in any order) and along any further axes; "
@@ -411,7 +526,7 @@ void run ()
                                                 [] (const GridCorrespondence& C) { return C.data_match; });
       const GridCorrespondence& selected = candidates[0];
       if (num_matches != 1) {
-        const std::string criteria = "transformation selected by preferring one that is rigid, then one that does not involve a reflection, "
+        const std::string criteria = "transformation selected by preferring one without scaling or shear, then one that does not involve a reflection, "
                                      "then the smallest rotation (selected: " + str(selected.rotation * 180.0 / Math::pi, 3) + " degrees), "
                                      "then the smallest translation";
         if (num_matches) {
@@ -432,6 +547,23 @@ void run ()
       }
       INFO ("Spatial axes of \"" + second_header.name() + "\" correspond to axes " + selected.axes_string()
             + " of \"" + first_header.name() + "\", reversed: " + selected.flips_string());
+      if (!selected.rigid()) {
+        vector<std::string> components;
+        if (selected.reflected())
+          components.push_back ("a reflection (negative determinant): \"" + second_header.name() + "\" is positioned in scanner space "
+                                "as a mirror image of \"" + first_header.name() + "\" (e.g. a left-right flip)");
+        if (selected.scaled())
+          components.push_back ("scaling: voxel spacing changed by factors " + selected.scaling_string()
+                                + " along the spatial axes of \"" + second_header.name() + "\"");
+        if (selected.sheared())
+          components.push_back ("shear: angles between spatial axes changed by " + selected.shear_string() + " degrees "
+                                "(axis pairs 0-1, 0-2, 1-2 of \"" + second_header.name() + "\")");
+        WARN ("Transformation from \"" + first_header.name() + "\" to \"" + second_header.name() + "\" is not a rigid-body transformation; "
+              "it involves " + join (components, "; and ") + ". "
+              "Unless intended, this may indicate that an earlier processing step applied an inappropriate transformation to the image header, "
+              "or modified the image data or their axes without the corresponding modification of the header transform (or vice versa); "
+              "the result, and the suitability of these images for subsequent processing, should be checked carefully");
+      }
       KeyValues keyvals;
       keyvals["axes"] = selected.axes_string();
       keyvals["flips"] = selected.flips_string();
