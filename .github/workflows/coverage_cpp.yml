@@ -1,0 +1,204 @@
+name: C++ Coverage Analysis
+
+# Measures the coverage of the C++ code of the dev branch by its test suites.
+# The artifact "cpp-coverage-report" contains:
+#   index.html (+ detail pages)   gcovr HTML report
+#   coverage.json                 per-line and per-function hit counts (gcovr JSON)
+#   summary.json                  per-file and total percentages (gcovr JSON summary)
+#   cobertura.xml                 Cobertura XML
+#   meta.json                     what was measured: dev commit, run, configuration, test outcomes
+# The MRtrix3/coverage repository retrieves this artifact for publication;
+# do not change the artifact name or its layout without updating that repository.
+# GUI code is not compiled, and is therefore absent from the report rather than shown as uncovered;
+# GPU code is disabled, as it cannot execute on GitHub-hosted runners.
+# To fit within the GitHub runtime limit, code is compiled with -O1,
+# and Eigen's internal assertions are disabled (EIGEN_NO_DEBUG);
+# MRtrix3's own NDEBUG-dependent code is still compiled and measured.
+
+on:
+  workflow_dispatch:
+  # Run this every Sunday at 02:17 UTC
+  schedule:
+    - cron: "17 2 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-coverage:
+    # Scheduled runs only in the upstream repository; manual runs anywhere
+    if: github.repository == 'MRtrix3/mrtrix3' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v1
+      with:
+        submodules: true
+        ref: dev
+
+    - name: Identify dev commit
+      id: source
+      run: |
+        echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+        git log -1 --format='Measuring dev at %H (%cI): %s'
+
+    - name: install dependencies
+      run: |
+         sudo apt-get update
+         sudo apt-get install gcovr zlib1g-dev libfftw3-dev libpng-dev ninja-build python3-dev python3-numpy
+
+    - name: Get CMake
+      uses: lukka/get-cmake@latest
+      with:
+        cmakeVersion: '3.22.1'
+
+    - name: Print software versions
+      run: |
+        cmake --version
+        g++ --version
+        gcov --version
+        gcovr --version
+
+    - name: configure
+      run: >
+        cmake
+        -B build
+        -G Ninja
+        -D CMAKE_BUILD_TYPE=Debug
+        -D MRTRIX_BUILD_TESTS=ON
+        -D MRTRIX_BUILD_GUI=OFF
+        -D MRTRIX_ENABLE_GPU=OFF
+        -D CMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic -fprofile-exclude-files=_deps/ -O1 -DEIGEN_NO_DEBUG"
+
+    - name: build
+      id: build
+      run: cmake --build build
+
+    # Each test step and the coverage report below run whenever the build succeeded,
+    # even if an earlier test step failed:
+    # the coverage report is still produced, while the job still concludes as failed.
+    - name: Unit tests
+      id: unittest
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: cd build && ctest -L unittest --output-on-failure --parallel 4
+
+    - name: CLI tests
+      id: cli
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: cd build && ctest -L cli --output-on-failure --parallel 4
+
+    - name: Integration tests
+      id: integration
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: cd build && ctest -L integration --output-on-failure --parallel 4
+
+    - name: Binary tests
+      id: binary
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: cd build && ctest -L binary --output-on-failure --parallel 4
+
+    # One pass over the coverage data writes every report format;
+    # the text report goes to the log
+    - name: Generate coverage reports
+      id: gcovr
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: |
+        mkdir -p report
+        gcovr ${{ github.workspace }}/build \
+          -j 4 \
+          --root ${{ github.workspace }} \
+          --exclude ${{ github.workspace }}/build \
+          --gcov-ignore-parse-errors=negative_hits.warn \
+          --html-title "MRtrix3 dev @ ${{ steps.source.outputs.short_sha }}" \
+          --txt \
+          --html-details report/index.html \
+          --json report/coverage.json \
+          --json-summary report/summary.json \
+          --cobertura report/cobertura.xml
+
+    - name: Record metadata
+      id: metadata
+      if: ${{ !cancelled() && steps.gcovr.outcome == 'success' }}
+      env:
+        DEV_SHA: ${{ steps.source.outputs.sha }}
+        DEV_COMMIT_DATE: ${{ steps.source.outputs.date }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        OUTCOME_UNITTEST: ${{ steps.unittest.outcome }}
+        OUTCOME_CLI: ${{ steps.cli.outcome }}
+        OUTCOME_INTEGRATION: ${{ steps.integration.outcome }}
+        OUTCOME_BINARY: ${{ steps.binary.outcome }}
+      run: |
+        python3 - <<'EOF'
+        import datetime, json, os, subprocess
+
+        env = os.environ
+        cache = {}
+        with open('build/CMakeCache.txt') as f:
+          for line in f:
+            if '=' in line and ':' in line.split('=', 1)[0] and not line.startswith(('#', '//')):
+              key, value = line.rstrip('\n').split('=', 1)
+              cache[key.split(':', 1)[0]] = value
+        def version(cmd):
+          return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.splitlines()[0].strip()
+
+        labels = ('unittest', 'cli', 'integration', 'binary')
+        meta = {
+          'repository': env['GITHUB_REPOSITORY'],
+          'branch': 'dev',
+          'commit': env['DEV_SHA'],
+          'commit_date': env['DEV_COMMIT_DATE'],
+          'generated': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+          'run_id': int(env['GITHUB_RUN_ID']),
+          'run_attempt': int(env['GITHUB_RUN_ATTEMPT']),
+          'run_url': env['RUN_URL'],
+          'workflow_commit': env['GITHUB_SHA'],
+          'configuration': {
+            'build_type': cache.get('CMAKE_BUILD_TYPE'),
+            'cxx_flags': ' '.join(filter(None, (cache.get('CMAKE_CXX_FLAGS'),
+                                               cache.get('CMAKE_CXX_FLAGS_' + cache.get('CMAKE_BUILD_TYPE', '').upper())))),
+            'gui': cache.get('MRTRIX_BUILD_GUI'),
+            'gpu': cache.get('MRTRIX_ENABLE_GPU'),
+            'compiler': version([cache['CMAKE_CXX_COMPILER'], '--version']),
+            'gcovr': version(['gcovr', '--version']),
+          },
+          'tests': {label: env['OUTCOME_' + label.upper()] for label in labels},
+        }
+        with open('report/meta.json', 'w') as f:
+          json.dump(meta, f, indent=2)
+        print(json.dumps(meta, indent=2))
+
+        with open('report/summary.json') as f:
+          summary = json.load(f)
+        rows = ['| | Covered | Total | Coverage |', '|---|---:|---:|---:|']
+        for kind, title in (('line', 'Lines'), ('function', 'Functions'), ('branch', 'Branches')):
+          if kind + '_total' in summary:
+            rows.append(f'| {title} | {summary[kind + "_covered"]} | {summary[kind + "_total"]} | '
+                        f'{summary[kind + "_percent"]:.1f}% |')
+        tests = ', '.join(f'{label}: {outcome}' for label, outcome in meta['tests'].items())
+        config = meta['configuration']
+        with open(env['GITHUB_STEP_SUMMARY'], 'a') as f:
+          f.write('\n'.join([
+            f'## C++ coverage of `dev` @ `{meta["commit"][:9]}`',
+            '',
+            f'Commit date: {meta["commit_date"]}; configuration: {config["build_type"]} '
+            f'(`{config["cxx_flags"]}`), '
+            f'GUI {config["gui"]}, GPU {config["gpu"]}; {config["compiler"]}',
+            '',
+            *rows,
+            '',
+            f'Test outcomes: {tests}',
+            '',
+            'Full report: artifact `cpp-coverage-report` of this run',
+            '']))
+        EOF
+
+    - name: Upload coverage report
+      if: ${{ !cancelled() && steps.metadata.outcome == 'success' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: cpp-coverage-report
+        path: report/
+        if-no-files-found: error
+        retention-days: 90
