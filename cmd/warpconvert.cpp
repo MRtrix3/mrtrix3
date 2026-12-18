@@ -91,7 +91,7 @@ void run ()
     Registration::Warp::check_warp (deformation);
 
     Header header (deformation);
-    header.datatype() = DataType::from_command_line (DataType::Float32);
+    header.datatype() = DataType::Float32;
     Image<default_type> displacement = Image<default_type>::create (argument[2], header).with_direct_io();
     Registration::Warp::deformation2displacement (deformation, displacement);
 
@@ -108,7 +108,7 @@ void run ()
       WARN ("-from option ignored with displacement2deformation conversion type");
 
     Header header (displacement);
-    header.datatype() = DataType::from_command_line (DataType::Float32);
+    header.datatype() = DataType::Float32;
     Image<default_type> deformation = Image<default_type>::create (argument[2], header).with_direct_io();
     Registration::Warp::displacement2deformation (displacement, deformation);
 
@@ -116,7 +116,7 @@ void run ()
   } else if (type == 2 || type == 3) {
     if (!Path::is_mrtrix_image (argument[0]) && !(Path::has_suffix (argument[0], {".nii", ".nii.gz"}) &&
                                                   File::Config::get_bool ("NIfTIAutoLoadJSON", false) &&
-                                                  Path::exists(File::NIfTI::get_json_path(opt[0][0]))))
+                                                  Path::exists(File::NIfTI::get_json_path(argument[0]))))
       WARN ("warp_full image is not in original .mif/.mih file format or in NIfTI file format with associated JSON.  "
             "Converting to other file formats may remove linear transformations stored in the image header.");
     auto warp = Image<default_type>::open (argument[0]).with_direct_io (3);
@@ -136,7 +136,7 @@ void run ()
       Registration::Warp::deformation2displacement (warp_output, warp_output);
 
     Header header (warp_output);
-    header.datatype() = DataType::from_command_line (DataType::Float32);
+    header.datatype() = DataType::Float32;
     Image<default_type> output = Image<default_type>::create (argument[2], header);
     threaded_copy_with_progress_message ("converting warp", warp_output, output);
 

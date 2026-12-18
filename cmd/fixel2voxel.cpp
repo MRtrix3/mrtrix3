@@ -549,11 +549,10 @@ void run ()
   opt = get_options ("fill");
   float fill_value = 0.0;
   if (opt.size()) {
-    if (op == 12) {
+    if (op == 12)
       fill_value = opt[0][0];
-    } else {
+    else
       WARN ("Option -fill ignored; only applicable to \"none\" operation");
-    }
   }
 
   auto out = Image<float>::create (argument[2], H_out);

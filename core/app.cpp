@@ -618,12 +618,10 @@ namespace MR
       if (help_display_command.size()) {
         std::string help_string = get_help_string (1);
         FILE* file = popen (help_display_command.c_str(), "w");
-        if (!file) {
+        if (!file)
           INFO ("error launching help display command \"" + help_display_command + "\": " + strerror (errno));
-        }
-        else if (fwrite (help_string.c_str(), 1, help_string.size(), file) != help_string.size()) {
+        else if (fwrite (help_string.c_str(), 1, help_string.size(), file) != help_string.size())
           INFO ("error sending help page to display command \"" + help_display_command + "\": " + strerror (errno));
-        }
 
         if (pclose (file) == 0)
           return;
@@ -863,7 +861,7 @@ namespace MR
       if (DESCRIPTION.size()) {
         s += "Description\n-----------\n\n";
         for (size_t i = 0; i < DESCRIPTION.size(); ++i) {
-          auto desc = split_lines (DESCRIPTION[i], false);
+          auto desc = split_lines (escape_special (DESCRIPTION[i]), false);
           s += desc[0];
           for (size_t n = 1; n < desc.size(); ++n)
             s += " |br|\n" + desc[n];

@@ -328,10 +328,9 @@ namespace MR
       }
 
       const vector<ssize_t> strides_aftercheck (Stride::get_symbolic (H));
-      if (!check_strides_match (strides, strides_aftercheck)) {
+      if (!check_strides_match (strides, strides_aftercheck))
         INFO("output strides for image " + image_name + " modified to " + str(strides_aftercheck) +
             " - requested strides " + str(strides) + " are not supported in " + (*format_handler)->description + " format");
-      }
 
       H.datatype().set_byte_order_native();
       int a = 0;
@@ -637,6 +636,46 @@ namespace MR
 
 
 
+  void Header::shuffle_axes (const Axes::Shuffle& shuffle)
+  {
+    assert (shuffle.valid());
+    assert (ndim() >= 3);
+    auto M (transform());
+    auto translation = M.translation();
+
+    // reverse axes, moving the origin to the opposite end of each reversed axis:
+    for (size_t i = 0; i < 3; ++i) {
+      if (shuffle.flips[i]) {
+        const default_type length = (size(i)-1) * spacing(i);
+        auto axis = M.matrix().col (i);
+        for (size_t n = 0; n < 3; ++n) {
+          axis[n] = -axis[n];
+          translation[n] -= length*axis[n];
+        }
+        stride(i) = -stride(i);
+      }
+    }
+
+    // permute columns of the transform:
+    for (size_t i = 0; i < 3; ++i) {
+      auto row_transform = M.matrix().row(i).head<3>();
+      row_transform = Eigen::RowVector3d(row_transform[shuffle.permutations[0]],
+                                         row_transform[shuffle.permutations[1]],
+                                         row_transform[shuffle.permutations[2]]);
+    }
+
+    // copy back transform:
+    transform() = std::move (M);
+
+    // switch axes to match:
+    const std::array<Axis, 3> a = {axes_[shuffle.permutations[0]], axes_[shuffle.permutations[1]], axes_[shuffle.permutations[2]]};
+    axes_[0] = a[0];
+    axes_[1] = a[1];
+    axes_[2] = a[2];
+  }
+
+
+
   void Header::realign_transform ()
   {
     realignment_.orig_transform_ = transform();
@@ -650,44 +689,19 @@ namespace MR
     if (realignment_.is_identity())
       return;
 
-    auto M (transform());
-    auto translation = M.translation();
-
-    // modify translation vector:
+    // record the realignment as a mapping between voxel indices:
     for (size_t i = 0; i < 3; ++i) {
-      if (realignment_.flip(i)) {
-        const default_type length = (size(i)-1) * spacing(i);
-        auto axis = M.matrix().col (i);
-        for (size_t n = 0; n < 3; ++n) {
-          axis[n] = -axis[n];
-          translation[n] -= length*axis[n];
-        }
+      if (realignment_.flip(i))
         realignment_.applied_transform_.row(i) *= -1.0;
-      }
     }
-
-    // switch and/or invert rows if needed:
     for (size_t i = 0; i < 3; ++i) {
-      auto row_transform = M.matrix().row(i).head<3>();
-      row_transform = Eigen::RowVector3d(row_transform[realignment_.permutation(0)],
-                                         row_transform[realignment_.permutation(1)],
-                                         row_transform[realignment_.permutation(2)]);
       auto col_applied = realignment_.applied_transform_.matrix().col(i);
       col_applied = Eigen::RowVector3i(col_applied[realignment_.permutation(0)],
                                        col_applied[realignment_.permutation(1)],
                                        col_applied[realignment_.permutation(2)]);
-      if (realignment_.flip(i))
-        stride(i) = -stride(i);
     }
 
-    // copy back transform:
-    transform() = std::move (M);
-
-    // switch axes to match:
-    const std::array<Axis, 3> a = {axes_[realignment_.permutation(0)], axes_[realignment_.permutation(1)], axes_[realignment_.permutation(2)]};
-    axes_[0] = a[0];
-    axes_[1] = a[1];
-    axes_[2] = a[2];
+    shuffle_axes (realignment_.shuffle_);
 
     INFO ("Axes and transform of image \"" + name() + "\" altered to approximate RAS coordinate system");
 

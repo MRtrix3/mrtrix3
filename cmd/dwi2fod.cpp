@@ -201,10 +201,9 @@ class MSMT_Processor { MEMALIGN (MSMT_Processor)
       dwi_data = dwi_image.row(3);
 
       sdeconv (dwi_data, output_data);
-      if (sdeconv.niter >= sdeconv.shared.problem.max_niter) {
+      if (sdeconv.niter >= sdeconv.shared.problem.max_niter)
         INFO ("voxel [ " + str (dwi_image.index(0)) + " " + str (dwi_image.index(1)) + " " + str (dwi_image.index(2)) +
             " ] did not reach full convergence");
-      }
 
       size_t j = 0;
       for (size_t i = 0; i < odf_images.size(); ++i) {

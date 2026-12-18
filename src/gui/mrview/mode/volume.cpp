@@ -165,7 +165,7 @@ namespace MR
 
           source +=
             "        final_color.rgb += (1.0 - final_color.a) * color.rgb * color.a;\n"
-            "        final_color.a += color.a;\n"
+            "        final_color.a += (1.0 - final_color.a) * color.a;\n"
             "      }\n";
 
 
@@ -213,7 +213,7 @@ namespace MR
             source +=
               "        color.a = amplitude * overlay"+str(n) + "_alpha;\n"
               "        final_color.rgb += (1.0 - final_color.a) * color.rgb * color.a;\n"
-              "        final_color.a += color.a;\n"
+              "        final_color.a += (1.0 - final_color.a) * color.a;\n"
               "      }\n"
               "    }\n";
           }
@@ -230,7 +230,7 @@ namespace MR
               "    highlight *= " + str(clip_color[3]) + ";\n"
               "    final_color.rgb += (1.0 - final_color.a) * vec3("
               + str(clip_color[0]) + "," + str(clip_color[1]) + "," + str(clip_color[2]) + ") * highlight;\n"
-              "    final_color.a += highlight;\n";
+              "    final_color.a += (1.0 - final_color.a) * highlight;\n";
           }
 
           source +=
@@ -515,7 +515,8 @@ namespace MR
           gl::Uniform1f (gl::GetUniformLocation (volume_shader, "ray_z"), 0.5*ray_eye[2]);
 
           gl::Enable (gl::BLEND);
-          gl::BlendFunc (gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+          // ray-casting shader output colour is already weighted by opacity (premultiplied alpha)
+          gl::BlendFunc (gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
 
           gl::DepthMask (gl::FALSE_);
           gl::ActiveTexture (gl::TEXTURE0);

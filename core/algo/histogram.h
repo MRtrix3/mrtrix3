@@ -100,7 +100,8 @@ namespace MR
 
           Data (const Calibrator& calibrate) :
               info (calibrate),
-              list (vector_type::Zero (info.get_num_bins())) { }
+              list (vector_type::Zero (info.get_num_bins())),
+              num_out_of_range (0) { }
 
           template <typename value_type>
           bool operator() (const value_type val) {
@@ -108,16 +109,31 @@ namespace MR
               const size_t pos = bin (val);
               if (pos != size_t(list.size()))
                 ++list[pos];
+              else
+                ++num_out_of_range;
             }
             return true;
           }
 
+          // Values outside [min, max] are not counted (see get_num_out_of_range());
+          //   these arise if calibration used other data, such as a template.
+          // Each bin is the half-open interval [min + i*bin_width, min + (i+1)*bin_width),
+          //   except for the last bin, which also includes max. Since
+          //   bin_width = (max - min) / num_bins, the computed index for max is
+          //   num_bins; finite precision can yield the same for values marginally
+          //   below max. Such indices are therefore clamped to the last bin.
+          // Values equal to max are assigned to the last bin explicitly,
+          //   as the bin width is zero if min == max.
           template <typename value_type>
           size_t bin (const value_type val) const {
-            size_t pos = std::floor ((val - info.get_min()) / info.get_bin_width());
-            if (pos > size_t(list.size())) return size();
-            return pos;
+            if (default_type(val) < info.get_min() || default_type(val) > info.get_max())
+              return size();
+            if (default_type(val) == info.get_max())
+              return size() - 1;
+            return std::min (size_t (std::floor ((val - info.get_min()) / info.get_bin_width())), size() - 1);
           }
+
+          size_t get_num_out_of_range () const { return num_out_of_range; }
 
 
           size_t operator[] (const size_t index) const {
@@ -139,6 +155,7 @@ namespace MR
         protected:
           const Calibrator info;
           vector_type list;
+          size_t num_out_of_range;
           friend class Kernel;
       };
 

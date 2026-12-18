@@ -31,11 +31,10 @@ namespace MR
 
     std::unique_ptr<ImageIO::Base> DICOM::read (Header& H) const
     {
-      if (Path::is_dir (H.name())) {
+      if (Path::is_dir (H.name()))
         INFO ("Image path \"" + H.name() + "\" is a directory; will attempt to parse as DICOM series");
-      } else if (!Path::has_suffix (H.name(), ".dcm")) {
+      else if (!Path::has_suffix (H.name(), ".dcm"))
         return std::unique_ptr<ImageIO::Base>();
-      }
 
       File::Dicom::Tree dicom;
 

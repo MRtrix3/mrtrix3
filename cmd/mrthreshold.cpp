@@ -439,29 +439,24 @@ void run ()
   }
 
   if (to_cout) {
-    if (use_nan) {
+    if (use_nan)
       WARN ("Option -nan ignored: has no influence when no output image is specified");
-    }
     if (opt.size()) {
       WARN ("Option -comparison ignored: has no influence when no output image is specified");
       comp = operator_type::UNDEFINED;
     }
-    if (invert) {
+    if (invert)
       WARN ("Option -invert ignored: has no influence when no output image is specified");
-    }
-    if (mask_out) {
+    if (mask_out)
       WARN ("Option -out_masked ignored: has no influence when no output image is specified");
-    }
   }
 
   Image<bool> mask;
   if (std::isfinite (abs)) {
-    if (ignore_zero) {
+    if (ignore_zero)
       WARN ("-ignorezero option has no effect if combined with -abs option");
-    }
-    if (get_options ("mask").size() && !mask_out) {
+    if (get_options ("mask").size() && !mask_out)
       WARN ("-mask option has no effect if combined with -abs option and -out_masked is not used");
-    }
   } else {
     mask = get_mask (in);
     if (!mask.valid() && mask_out) {
@@ -469,9 +464,8 @@ void run ()
       mask_out = false;
     }
     if (!num_explicit_mechanisms) {
-      if (ignore_zero) {
+      if (ignore_zero)
         WARN ("Option -ignorezero ignored by automatic threshold calculation");
-      }
       try {
         check_3D_nonunity (in);
       } catch (Exception& e) {
@@ -485,8 +479,7 @@ void run ()
   else
     execute<bool>       (in, mask, output_path, abs, percentile, bottom, top, ignore_zero, all_volumes, comp, mask_out);
 
-  if (issue_degeneracy_warning) {
+  if (issue_degeneracy_warning)
     WARN ("Duplicate image values surrounding threshold; "
           "exact number of voxels influenced by numerical threshold may not match requested number");
-  }
 }

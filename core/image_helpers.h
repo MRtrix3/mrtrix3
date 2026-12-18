@@ -112,24 +112,38 @@ namespace MR
   }
 
   template <typename ValueType> class Image;
+
+  // maps any well-formed type(s) to void: the expression checks below are
+  // placed in a partial specialisation via this, so that a type lacking the
+  // required interface selects the primary template (no member 'type')
+  // rather than causing a compilation error
+  template <typename...>
+    struct __void_type { NOMEMALIGN
+      typedef void type;
+    };
   //! \endcond
 
 
   //! convenience function for SFINAE on header types
+  /*! provides member \c type (equal to \a ReturnType) only if \a HeaderType
+   * provides the header interface */
+  template <class HeaderType, typename ReturnType, typename = void>
+    struct enable_if_header_type { NOMEMALIGN };
+
   template <class HeaderType, typename ReturnType>
-    struct enable_if_header_type { NOMEMALIGN
-      typedef decltype ((void) (
-            std::declval<HeaderType>().ndim() +
-            std::declval<HeaderType>().size(0) +
-            std::declval<HeaderType>().name().size()
-        ), std::declval<ReturnType>()) type;
+    struct enable_if_header_type <HeaderType, ReturnType, typename __void_type<decltype (
+          std::declval<HeaderType>().ndim() +
+          std::declval<HeaderType>().size(0) +
+          std::declval<HeaderType>().name().size()
+        )>::type> { NOMEMALIGN
+      typedef ReturnType type;
     };
 
   //! convenience function for SFINAE on header types
   template<typename HeaderType>
     class is_header_type { NOMEMALIGN
       typedef char yes[1], no[2];
-      template<typename C> static yes& test(typename enable_if_header_type<HeaderType,int>::type);
+      template<typename C> static yes& test(typename enable_if_header_type<C,int>::type);
       template<typename C> static no&  test(...);
       public:
       static bool const value = sizeof(test<HeaderType>(0)) == sizeof(yes);
@@ -139,15 +153,20 @@ namespace MR
 
 
   //! convenience function for SFINAE on image types
+  /*! provides member \c type (equal to \a ReturnType) only if \a ImageType
+   * provides the image interface */
+  template <class ImageType, typename ReturnType, typename = void>
+    struct enable_if_image_type { NOMEMALIGN };
+
   template <class ImageType, typename ReturnType>
-    struct enable_if_image_type { NOMEMALIGN
-      typedef decltype ((void) (
-            std::declval<ImageType>().ndim() +
-            std::declval<ImageType>().size(0) +
-            std::declval<ImageType>().name().size() +
-            std::declval<ImageType>().value() +
-            std::declval<ImageType>().index(0)
-        ), std::declval<ReturnType>()) type;
+    struct enable_if_image_type <ImageType, ReturnType, typename __void_type<decltype (
+          std::declval<ImageType>().ndim() +
+          std::declval<ImageType>().size(0) +
+          std::declval<ImageType>().name().size() +
+          std::real(typename ImageType::value_type(std::declval<ImageType>().value())) +
+          std::declval<ImageType>().index(0)
+        )>::type> { NOMEMALIGN
+      typedef ReturnType type;
     };
 
 
@@ -155,7 +174,7 @@ namespace MR
   template<typename ImageType>
     class is_image_type { NOMEMALIGN
       typedef char yes[1], no[2];
-      template<typename C> static yes& test(typename enable_if_image_type<ImageType,int>::type);
+      template<typename C> static yes& test(typename enable_if_image_type<C,int>::type);
       template<typename C> static no&  test(...);
       public:
       static bool const value = sizeof(test<ImageType>(0)) == sizeof(yes);
@@ -167,9 +186,20 @@ namespace MR
 
 
   //! convenience function for SFINAE on images of type Image<ValueType>
+  /*! true irrespective of const qualification; false for any other type */
   template<class ImageType>
     struct is_pure_image { NOMEMALIGN
-      static bool const value = std::is_same<ImageType, ::MR::Image<typename ImageType::value_type>>::value;
+      static bool const value = false;
+    };
+
+  template<typename ValueType>
+    struct is_pure_image<Image<ValueType>> { NOMEMALIGN
+      static bool const value = true;
+    };
+
+  template<typename ValueType>
+    struct is_pure_image<const Image<ValueType>> { NOMEMALIGN
+      static bool const value = true;
     };
 
   //! convenience function for SFINAE on images NOT of type Image<ValueType>
@@ -461,8 +491,11 @@ namespace MR
       voxel_coord(1,1) = voxel_coord(1,3) = 0.5 * (in1.size(1) + in2.size(1));
       voxel_coord(2,2) = voxel_coord(2,3) = 0.5 * (in1.size(2) + in2.size(2));
 
-      double diff_in_scannercoord = std::sqrt((vs1.asDiagonal() * in1.transform().matrix() * voxel_coord -
-        vs2.asDiagonal() * in2.transform().matrix() * voxel_coord).colwise().squaredNorm().maxCoeff());
+      // Header transforms map real-space (mm) displacements along the image axes into scanner space;
+      //   voxel indices must therefore be scaled by voxel spacing before the transform is applied
+      const Eigen::Matrix<default_type, 3, 4> corners1 (in1.transform().matrix() * vs1.homogeneous().asDiagonal() * voxel_coord);
+      const Eigen::Matrix<default_type, 3, 4> corners2 (in2.transform().matrix() * vs2.homogeneous().asDiagonal() * voxel_coord);
+      const default_type diff_in_scannercoord = std::sqrt ((corners1 - corners2).colwise().squaredNorm().maxCoeff());
       DEBUG ("transforms_match: FOV difference in scanner coordinates: "+str(diff_in_scannercoord));
       return diff_in_scannercoord < (0.5*(vs1+vs2)).minCoeff() * tol;
     }

@@ -332,13 +332,12 @@ void run()
     if (mask.value() && !matrix.size (f))
       ++num_unconnected_fixels;
   }
-  if (num_unconnected_fixels) {
+  if (num_unconnected_fixels)
     WARN ("A total of " + str(num_unconnected_fixels) + " fixels " +
           (mask_fixels == num_fixels ? "" : "in the provided mask ") +
           "do not possess any streamlines-based connectivity; "
           "these will not be enhanced by CFE, and hence cannot be "
           "tested for statistical significance");
-  }
 
   Header output_header (dynamic_cast<SubjectFixelImport*>(importer[0].get())->header());
   output_header.keyval()["cfe_dh"] = str(cfe_dh);
@@ -367,9 +366,8 @@ void run()
   }
   if (nans_in_data) {
     CONSOLE ("Non-finite values present in data; rows will be removed from fixel-wise design matrices accordingly");
-    if (!extra_columns.size()) {
+    if (!extra_columns.size())
       CONSOLE ("(Note that this will result in slower execution than if such values were not present)");
-    }
   }
 
   // Only add contrast matrix row number to image outputs if there's more than one hypothesis
@@ -457,9 +455,8 @@ void run()
   if (!get_options ("notest").size()) {
 
     const bool fwe_strong = get_options("strong").size();
-    if (fwe_strong && num_hypotheses == 1) {
+    if (fwe_strong && num_hypotheses == 1)
       WARN("Option -strong has no effect when testing a single hypothesis only");
-    }
 
     matrix_type null_distribution, uncorrected_pvalues;
     count_matrix_type null_contributions;

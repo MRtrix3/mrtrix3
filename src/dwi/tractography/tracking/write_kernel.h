@@ -77,9 +77,8 @@ namespace MR
             // Use set_text() rather than update() here to force update of the text before progress goes out of scope
             progress.set_text (printf ("%8" PRIu64 " seeds, %8" PRIu64 " streamlines, %8" PRIu64 " selected", seeds, streamlines, selected));
             if (warn_on_max_seeds && writer.total_count == S.max_num_seeds
-                && S.max_num_tracks && writer.count < S.max_num_tracks) {
+                && S.max_num_tracks && writer.count < S.max_num_tracks)
               WARN ("less than desired streamline number due to implicit maximum number of seeds; set -seeds 0 to override");
-            }
             if (output_seeds) {
               (*output_seeds) << "\n";
               output_seeds->close();

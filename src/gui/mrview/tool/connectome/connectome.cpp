@@ -2778,10 +2778,9 @@ namespace MR
                 nodes[node_index].set_name (names.front());
               }
             }
-            if (duplicate_entry_count > 2) {
+            if (duplicate_entry_count > 2)
               WARN("Lookup table file contains " + str(duplicate_entry_count) + " indices with duplicate entries; "
                    "file may be intended for use in conversion rather than visualisation");
-            }
             size_t absent_entry_count = 0;
             for (node_t node_index = 1; node_index <= num_nodes(); ++node_index) {
               if (nodes[node_index].get_volume() && !nodes[node_index].get_name().size()) {
@@ -2791,10 +2790,9 @@ namespace MR
                 ++absent_entry_count;
               }
             }
-            if (absent_entry_count) {
+            if (absent_entry_count)
               WARN(str(absent_entry_count) + " indices present in parcellation image with no entry in lookup table; "
                    "lookup table file and parcellation image may not match");
-            }
           }
 
           calculate_node_visibility();

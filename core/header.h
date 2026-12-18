@@ -203,6 +203,14 @@ namespace MR
       //! get/set the 4x4 affine transformation matrix mapping image to world coordinates
       transform_type& transform () { return transform_; }
 
+      //! permute and / or reverse the spatial axes of the image,
+      //! modifying the transform such that the voxel grid in scanner space is unaltered
+      /*! New spatial axis \a n is existing spatial axis \a shuffle.permutations[n];
+       * existing spatial axis \a n is reversed if \a shuffle.flips[n].
+       * Sizes, voxel spacings and strides follow their axes; key-value
+       * entries (e.g. phase encoding information) are not modified. */
+      void shuffle_axes (const Axes::Shuffle& shuffle);
+
       // Class to store all information relating to internal transform realignment
       class Realignment {
         MEMALIGN(Realignment)
