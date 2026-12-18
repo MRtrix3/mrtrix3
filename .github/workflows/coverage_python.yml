@@ -1,17 +1,38 @@
 name: Python Coverage Analysis
 
+# Measures the coverage of the Python code of the dev branch by its script tests.
+# The artifact "python-coverage-report" contains:
+#   index.html (+ detail pages)   coverage.py HTML report
+#   coverage.json                 per-line and per-branch execution data (coverage.py JSON)
+#   summary.json                  per-file and total percentages (same keys as gcovr's JSON summary)
+#   cobertura.xml                 Cobertura XML
+#   coverage.lcov                 LCOV tracefile
+#   meta.json                     what was measured: dev commit, run, configuration, test outcomes
+# The MRtrix3/coverage repository retrieves this artifact for publication;
+# do not change the artifact name or its layout without updating that repository.
+# Every Python process started by the tests is measured,
+# including Python commands invoked by other Python commands:
+# coverage.py is started by a sitecustomize module when COVERAGE_PROCESS_START is set.
+# Python code is measured where it resides in python/mrtrix3/,
+# to which the build directory holds symbolic links (MRTRIX_PYTHON_SOFTLINK).
+# No third-party neuroimaging software (FSL, ANTs, FreeSurfer, AFNI, ...) is installed:
+# tests of commands that invoke such software fail,
+# and contribute coverage only of the code executed before the failure.
+
 on:
   workflow_dispatch:
+  # Run this every Sunday at 02:17 UTC, together with coverage_cpp.yml
   schedule:
-    - cron: '0 0 * * 0'
+    - cron: "17 2 * * 0"
+
+permissions:
+  contents: read
 
 jobs:
   python-coverage:
+    # Scheduled runs only in the upstream repository; manual runs anywhere
+    if: github.repository == 'MRtrix3/mrtrix3' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        shell: bash -el {0}
 
     steps:
     - uses: actions/checkout@v4
@@ -19,83 +40,241 @@ jobs:
         submodules: true
         ref: dev
 
-    - name: Install system dependencies
+    - name: Identify dev commit
+      id: source
       run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-           libfftw3-dev libpng-dev ninja-build python3-numpy zlib1g-dev
+        echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+        git log -1 --format='Measuring dev at %H (%cI): %s'
+
+    # python3-coverage is installed for the system Python 3,
+    # which is the interpreter that runs MRtrix3 Python commands ("#!/usr/bin/env python3")
+    - name: install dependencies
+      run: |
+         sudo apt-get update
+         sudo apt-get install zlib1g-dev libfftw3-dev libpng-dev ninja-build python3-coverage
 
     - name: Get CMake
       uses: lukka/get-cmake@latest
       with:
         cmakeVersion: '3.22.1'
 
-    - name: Install Python coverage tools
-      run: pip install coverage
-
-    - name: Configure
+    - name: Print software versions
       run: |
-        cmake \
-          -B build_release \
-          -G Ninja \
-          -D CMAKE_BUILD_TYPE=Release \
-          -D MRTRIX_BUILD_TESTS=ON \
-          -D MRTRIX_BUILD_GUI=OFF
+        cmake --version
+        g++ --version
+        command -v python3
+        python3 --version
+        python3 -m coverage --version
 
-    - name: Build
-      # Also downloads test data via ExternalProject_Add
-      run: cmake --build build_release -j $(nproc)
+    - name: configure
+      run: >
+        cmake
+        -B build
+        -G Ninja
+        -D CMAKE_BUILD_TYPE=Release
+        -D MRTRIX_BUILD_TESTS=ON
+        -D MRTRIX_BUILD_GUI=OFF
+        -D MRTRIX_ENABLE_GPU=OFF
+        -D MRTRIX_PYTHON_SOFTLINK=ON
 
-    - name: Set up coverage instrumentation
+    - name: build
+      id: build
+      run: cmake --build build
+
+    - name: Set up coverage measurement
+      id: setup
       run: |
-        mkdir -p /tmp/pycov
-        printf 'import coverage\ncoverage.process_startup()\n' \
-          > /tmp/pycov/sitecustomize.py
-
-        cat > "$GITHUB_WORKSPACE/.coveragerc" << EOF
+        mkdir -p "$RUNNER_TEMP/pycov" "$RUNNER_TEMP/ctest"
+        printf 'import coverage\ncoverage.process_startup()\n' > "$RUNNER_TEMP/pycov/sitecustomize.py"
+        cat > .coveragerc << EOF
         [run]
         branch = True
         parallel = True
         data_file = $GITHUB_WORKSPACE/.coverage
         source = $GITHUB_WORKSPACE/python/mrtrix3
-
-        [paths]
-        source =
-            $GITHUB_WORKSPACE/python/mrtrix3
-            $GITHUB_WORKSPACE/build_debug/lib/mrtrix3
-
-        [html]
-        title = MRtrix3 Python Coverage
         EOF
+        cat .coveragerc
 
-        echo "COVERAGE_PYTHONPATH=/tmp/pycov${PYTHONPATH:+:$PYTHONPATH}" >> $GITHUB_ENV
-
-    - name: Run Python script tests
-      # Tests requiring any external neuroimaging software will fail;
-      # their partial execution still contributes coverage for reached code paths.
-      # All tests share the same working directory (script_test_data root) and
-      # write to overlapping tmp* paths, so parallelism is explicitly disabled.
-      run: cd build_release && ctest -L script -j 1 --output-on-failure || true
+    # Each test step and the coverage report below run whenever the build succeeded,
+    # even if an earlier test step failed:
+    # the coverage report is still produced, while a failure of the strict step fails the job.
+    # Tests run with --parallel as in coverage_cpp.yml;
+    # tests that share a working directory are nevertheless serialised (dev: cmake/BashTests.cmake),
+    # which currently applies to all script tests;
+    # the MRtrix3 commands that each test invokes are themselves multi-threaded.
+    # TODO Once third-party neuroimaging software is installed in this workflow,
+    #   replace the two test steps below with a single strict step,
+    #   "ctest -L script" without continue-on-error,
+    #   and update the "tests" recorded in meta.json and the step summary accordingly.
+    - name: Script tests (pythonci)
+      # Tests not requiring third-party neuroimaging software; these must pass
+      id: pythonci
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       env:
         COVERAGE_PROCESS_START: ${{ github.workspace }}/.coveragerc
-        PYTHONPATH: ${{ env.COVERAGE_PYTHONPATH }}
+        PYTHONPATH: ${{ runner.temp }}/pycov
+      run: >
+        cd build && ctest -L pythonci --no-tests=error --output-on-failure --parallel 4
+        --output-junit "$RUNNER_TEMP/ctest/pythonci.xml"
 
-    - name: Generate coverage report
+    - name: Script tests (other)
+      # Includes tests of commands that invoke third-party neuroimaging software, which is not installed;
+      # their failures are expected, and are recorded in meta.json but do not fail the job
+      id: script_other
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      continue-on-error: true
+      env:
+        COVERAGE_PROCESS_START: ${{ github.workspace }}/.coveragerc
+        PYTHONPATH: ${{ runner.temp }}/pycov
+      run: >
+        cd build && ctest -L script -LE pythonci --no-tests=error --output-on-failure --parallel 4
+        --output-junit "$RUNNER_TEMP/ctest/script_other.xml"
+
+    # Combines the data of all measured processes, then writes every report format;
+    # the text report goes to the log
+    # (coverage.py has no parallel report generation; for this code base each format takes seconds)
+    - name: Generate coverage reports
+      id: coverage
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       run: |
-        cd "$GITHUB_WORKSPACE"
-        coverage combine
-        coverage html -d coverage-report
-        coverage report --branch -m | tee coverage-summary.txt
-        {
-          echo '### Python Coverage Summary'
-          echo '```'
-          cat coverage-summary.txt
-          echo '```'
-        } >> "$GITHUB_STEP_SUMMARY"
+        python3 -m coverage combine
+        python3 -m coverage report --show-missing
+        python3 -m coverage html -d report --title "MRtrix3 dev @ ${{ steps.source.outputs.short_sha }} (Python)"
+        python3 -m coverage json -o report/coverage.json
+        python3 -m coverage xml -o report/cobertura.xml
+        python3 -m coverage lcov -o report/coverage.lcov
+
+    - name: Record metadata
+      id: metadata
+      if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
+      env:
+        DEV_SHA: ${{ steps.source.outputs.sha }}
+        DEV_COMMIT_DATE: ${{ steps.source.outputs.date }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        OUTCOME_PYTHONCI: ${{ steps.pythonci.outcome }}
+        OUTCOME_SCRIPT_OTHER: ${{ steps.script_other.outcome }}
+      run: |
+        python3 - <<'EOF'
+        import datetime, json, os, platform, subprocess, sys
+        import xml.etree.ElementTree as ET
+        import coverage
+
+        env = os.environ
+        cache = {}
+        with open('build/CMakeCache.txt') as f:
+          for line in f:
+            if '=' in line and ':' in line.split('=', 1)[0] and not line.startswith(('#', '//')):
+              key, value = line.rstrip('\n').split('=', 1)
+              cache[key.split(':', 1)[0]] = value
+        def version(cmd):
+          return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.splitlines()[0].strip()
+
+        # Per-test results from the JUnit files written by ctest
+        def results(label):
+          path = os.path.join(env['RUNNER_TEMP'], 'ctest', label + '.xml')
+          if not os.path.isfile(path):
+            return None
+          counts = {'total': 0, 'passed': 0, 'failed': 0, 'skipped': 0}
+          failed_tests = []
+          for case in ET.parse(path).getroot().iter('testcase'):
+            counts['total'] += 1
+            if case.find('failure') is not None or case.find('error') is not None:
+              counts['failed'] += 1
+              failed_tests.append(case.get('name'))
+            elif case.find('skipped') is not None or case.get('status') in ('notrun', 'disabled'):
+              counts['skipped'] += 1
+            else:
+              counts['passed'] += 1
+          return dict(counts, failed_tests=sorted(failed_tests))
+
+        steps = (('pythonci', 'ctest -L pythonci', True),
+                 ('script_other', 'ctest -L script -LE pythonci', False))
+        meta = {
+          'repository': env['GITHUB_REPOSITORY'],
+          'branch': 'dev',
+          'commit': env['DEV_SHA'],
+          'commit_date': env['DEV_COMMIT_DATE'],
+          'generated': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+          'run_id': int(env['GITHUB_RUN_ID']),
+          'run_attempt': int(env['GITHUB_RUN_ATTEMPT']),
+          'run_url': env['RUN_URL'],
+          'workflow_commit': env['GITHUB_SHA'],
+          'configuration': {
+            'build_type': cache.get('CMAKE_BUILD_TYPE'),
+            'gui': cache.get('MRTRIX_BUILD_GUI'),
+            'gpu': cache.get('MRTRIX_ENABLE_GPU'),
+            'python_softlink': cache.get('MRTRIX_PYTHON_SOFTLINK'),
+            'python': platform.python_version(),
+            'python_executable': sys.executable,
+            'coverage': coverage.__version__,
+            'compiler': version([cache['CMAKE_CXX_COMPILER'], '--version']),
+            'cmake': version([cache['CMAKE_COMMAND'], '--version']),
+            # TODO List the third-party neuroimaging software and versions once installed
+            'third_party_software': [],
+          },
+          'tests': {label: env['OUTCOME_' + label.upper()] for label, _, _ in steps},
+          'test_results': {label: dict(command=command, required=required, **(results(label) or {}))
+                           for label, command, required in steps},
+        }
+        with open('report/meta.json', 'w') as f:
+          json.dump(meta, f, indent=2)
+        print(json.dumps(meta, indent=2))
+
+        # Per-file and total percentages, using the keys of gcovr's JSON summary
+        # so that both coverage reports can be read alike; coverage.py has no function counts
+        def percent(covered, total):
+          return round(100.0 * covered / total, 1) if total else 100.0
+        def summarise(s):
+          return {'line_total': s['num_statements'],
+                  'line_covered': s['covered_lines'],
+                  'line_percent': percent(s['covered_lines'], s['num_statements']),
+                  'branch_total': s['num_branches'],
+                  'branch_covered': s['covered_branches'],
+                  'branch_percent': percent(s['covered_branches'], s['num_branches'])}
+        with open('report/coverage.json') as f:
+          data = json.load(f)
+        summary = {'root': os.getcwd(),
+                   'files': [dict(filename=name, **summarise(content['summary']))
+                             for name, content in sorted(data['files'].items())],
+                   **summarise(data['totals'])}
+        with open('report/summary.json', 'w') as f:
+          json.dump(summary, f, indent=2)
+
+        rows = ['| | Covered | Total | Coverage |', '|---|---:|---:|---:|']
+        for kind, title in (('line', 'Lines'), ('branch', 'Branches')):
+          rows.append(f'| {title} | {summary[kind + "_covered"]} | {summary[kind + "_total"]} | '
+                      f'{summary[kind + "_percent"]:.1f}% |')
+        def describe(label):
+          result = meta['test_results'][label]
+          text = f'{label}: {meta["tests"][label]}'
+          if 'total' in result:
+            text += f' ({result["passed"]}/{result["total"]} passed)'
+          return text
+        tests = ', '.join(describe(label) for label, _, _ in steps)
+        config = meta['configuration']
+        with open(env['GITHUB_STEP_SUMMARY'], 'a') as f:
+          f.write('\n'.join([
+            f'## Python coverage of `dev` @ `{meta["commit"][:9]}`',
+            '',
+            f'Commit date: {meta["commit_date"]}; Python {config["python"]}, coverage.py {config["coverage"]}; '
+            f'C++ commands: {config["build_type"]}, GUI {config["gui"]}, GPU {config["gpu"]}; '
+            'no third-party neuroimaging software installed',
+            '',
+            *rows,
+            '',
+            f'Test outcomes: {tests}',
+            '',
+            'Full report: artifact `python-coverage-report` of this run',
+            '']))
+        EOF
 
     - name: Upload coverage report
+      if: ${{ !cancelled() && steps.metadata.outcome == 'success' }}
       uses: actions/upload-artifact@v4
       with:
         name: python-coverage-report
-        path: coverage-reports/
+        path: report/
+        if-no-files-found: error
         retention-days: 90
