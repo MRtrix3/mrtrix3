@@ -23,6 +23,8 @@ Description
 
 First a template is optimised with linear registration (rigid and/or affine, both by default), then non-linear registration is used to optimise the template further.
 
+For a dataset where images have already been explicitly zero-filled outside of the region of interest, it is recommended to both provide masks encoding the presence of valid data using the -mask_dir option AND additionally specify the -nanmask option. Failure to do so can result in erroneous contraction of the template at the periphery due to the zeroed image intensities driving all non-linear updates inwards. It is generally recommended to avoid such zero-filling upstream as it is additionally detrimental to interpolation near the edge of the mask.
+
 Options
 -------
 
@@ -53,7 +55,7 @@ Input, output and general options
 
 - **-aggregation_weights** Comma separated file containing weights used for weighted image aggregation. Each row must contain the identifiers of the input image and its weight. Note that this weighs intensity values not transformations (shape).
 
-- **-nanmask** Optionally apply masks to (transformed) input images using NaN values to specify include areas for registration and aggregation. Only works if -mask_dir has been input.
+- **-nanmask** Optionally apply masks to (transformed) input images using NaN values to specify include areas for registration and aggregation (only works if -mask_dir has been input); see Description.
 
 - **-copy_input** Copy input images and masks into local scratch directory.
 
@@ -70,14 +72,14 @@ Options for the non-linear registration
 
 - **-nl_disp_smooth** Regularise the displacement field with Gaussian smoothing (standard deviation in voxel units, Default 1.0 x voxel_size)
 
-- **-nl_grad_step** The gradient step size for non-linear registration (Default: 0.5)
+- **-nl_grad_step** The gradient step size for non-linear registration (Default: 1.5)
 
 Options for the linear registration
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - **-linear_no_pause** Do not pause the script if a linear registration seems implausible
 
-- **-linear_estimator** Specify estimator for intensity difference metric. Valid choices are: l1 (least absolute: \|x\|), l2 (ordinary least squares), lp (least powers: \|x\|^1.2), Default: None (no robust estimator used)
+- **-linear_estimator** Specify "robust" estimator for intensity difference metric. Valid choices are: l1 (least absolute: \|x\|), l2 (ordinary least squares), lp (least powers: \|x\|^1.2). Default is to omit this option, resulting in no "robust" estimator but instead use of mean squared differences; this is mathematically and behaviourally equivalent to l2 as no "robust" features other than the change in difference exponent are currently implemented.
 
 - **-rigid_scale** Specify the multi-resolution pyramid used to build the rigid template, in the form of a list of scale factors (default: 0.3,0.4,0.6,0.8,1.0,1.0). This and affine_scale implicitly  define the number of template levels
 

@@ -18,6 +18,11 @@ Usage
 -  *input*: the input mesh file
 -  *output*: the output mesh file
 
+Description
+-----------
+
+The "fs2real" transform mode converts vertex positions from the "surface RAS" coordinate system of FreeSurfer surface files into scanner space. The image provided must be the volume from which FreeSurfer generated the surfaces ("orig.mgz", or any other volume on the same voxel grid within the subject's "mri/" directory, such as "aparc+aseg.mgz"); a copy of that volume may be used instead, regardless of its image format or data strides, provided that its dimensions, voxel sizes and position in scanner space are unchanged.
+
 Options
 -------
 

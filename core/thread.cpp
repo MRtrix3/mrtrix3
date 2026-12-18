@@ -55,7 +55,16 @@ namespace MR
       //ENVVAR will be overridden by the ENVVAR ``-nthreads`` command-line option.
       const char* from_env = getenv ("MRTRIX_NTHREADS");
       if (from_env) {
-        __number_of_threads = to<size_t> (from_env);
+        const std::string error_prefix ("Invalid value \"" + std::string (from_env) + "\" for environment variable MRTRIX_NTHREADS");
+        int64_t value = 0;
+        try {
+          value = to<int64_t> (from_env);
+        } catch (Exception& e) {
+          throw Exception (e, error_prefix + " (must be a non-negative integer)");
+        }
+        if (value < 0)
+          throw Exception (error_prefix + " (must be a non-negative integer)");
+        __number_of_threads = size_t (value);
         __nthreads_type = nthreads_t::EXPLICIT;
         return __number_of_threads;
       }

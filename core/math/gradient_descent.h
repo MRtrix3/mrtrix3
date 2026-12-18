@@ -68,12 +68,12 @@ namespace MR
             g2 (func.size()) { }
 
 
-          value_type value () const throw () { return f; }
-          const Eigen::Matrix<value_type, Eigen::Dynamic, 1>& state () const throw () { return x; }
-          const Eigen::Matrix<value_type, Eigen::Dynamic, 1>& gradient () const throw ()  { return g; }
+          value_type value () const noexcept { return f; }
+          const Eigen::Matrix<value_type, Eigen::Dynamic, 1>& state () const noexcept { return x; }
+          const Eigen::Matrix<value_type, Eigen::Dynamic, 1>& gradient () const noexcept  { return g; }
           value_type step_size () const { return dt; }
-          value_type gradient_norm () const throw () { return normg; }
-          int function_evaluations () const throw () { return nfeval; }
+          value_type gradient_norm () const noexcept { return normg; }
+          int function_evaluations () const noexcept { return nfeval; }
 
           void be_verbose(bool v) { verbose = v; }
           void precondition (const Eigen::Matrix<value_type, Eigen::Dynamic, 1>& weights) {
@@ -170,7 +170,7 @@ namespace MR
 
               // quadratic minimum:
               value_type step_length = step_unscaled*dt;
-              value_type denom = 2.0 * (normg*step_length + f2 - f);
+              value_type denom = 2.0 * ((f2 - f) + normg*step_length);
               value_type quadratic_minimum = denom > 0.0 ? normg * step_length / denom : step_up;
 
               if (quadratic_minimum < step_down) quadratic_minimum = step_down;

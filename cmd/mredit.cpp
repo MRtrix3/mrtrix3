@@ -210,10 +210,9 @@ void run ()
   }
 
   if (!operation_count) {
-    if (inplace) {
+    if (inplace)
       WARN ("No edits specified; image will be unaffected");
-    } else {
+    else
       WARN ("No edits specified; output image will be copy of input");
-    }
   }
 }

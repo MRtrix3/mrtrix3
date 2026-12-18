@@ -102,7 +102,7 @@ namespace MR
           mask.index(2) = out.index(2);
 
           if (cnt <= 0)
-            throw Exception ("FIXME: neighbourhood does not contain centre");
+            FAIL("FIXME: neighbourhood does not contain centre");
 
           // local mean subtracted
           default_type m1 = n1.sum() / cnt;
@@ -134,7 +134,7 @@ namespace MR
             using requires_precompute = int;
 
             void set_weights (Eigen::Matrix<default_type, Eigen::Dynamic, 1> weights) {
-              assert ("FIXME: set_weights not implemented");
+              throw Exception("FIXME: set_weights not implemented");
             }
 
             template <class ParamType>
@@ -163,7 +163,6 @@ namespace MR
                 auto cc_mask_header = Header::scratch (parameters.midway_image);
 
                 auto cc_image = cc_image_header.template get_image <ProcessedImageValueType>().with_direct_io(Stride::contiguous_along_axis(3));
-                vector<uint32_t> NoOversample;
                 {
                   LogLevelLatch log_level (0);
                   if (parameters.im1_mask.valid() or parameters.im2_mask.valid())
@@ -173,8 +172,8 @@ namespace MR
                   else if (!parameters.im1_mask.valid() and parameters.im2_mask.valid())
                     Filter::reslice <Interp::Nearest> (parameters.im2_mask, cc_mask, parameters.transformation.get_transform_half_inverse(), Adapter::AutoOverSample);
                   else if (parameters.im1_mask.valid() and parameters.im2_mask.valid()){
-                    Adapter::Reslice<Interp::Nearest, Im1MaskType> mask_reslicer1 (parameters.im1_mask, cc_mask_header, parameters.transformation.get_transform_half(), NoOversample);
-                    Adapter::Reslice<Interp::Nearest, Im2MaskType> mask_reslicer2 (parameters.im2_mask, cc_mask_header, parameters.transformation.get_transform_half_inverse(), NoOversample);
+                    Adapter::Reslice<Interp::Nearest, Im1MaskType> mask_reslicer1 (parameters.im1_mask, cc_mask_header, parameters.transformation.get_transform_half());
+                    Adapter::Reslice<Interp::Nearest, Im2MaskType> mask_reslicer2 (parameters.im2_mask, cc_mask_header, parameters.transformation.get_transform_half_inverse());
                     // TODO should be faster to just loop over m1:
                     //    if (m1.value())
                     //     assign_pos_of(m1).to(m2); cc_mask.value() = m2.value()
@@ -184,9 +183,9 @@ namespace MR
                     ThreadedLoop (cc_mask).run (both, cc_mask, mask_reslicer1, mask_reslicer2);
                   }
                 }
-                Adapter::Reslice<Interp::Linear, Im1Type> interp1 (parameters.im1_image, midway_header, parameters.transformation.get_transform_half(), NoOversample, std::numeric_limits<typename Im1Type::value_type>::quiet_NaN());
+                Adapter::Reslice<Interp::Linear, Im1Type> interp1 (parameters.im1_image, midway_header, parameters.transformation.get_transform_half(), Adapter::AutoOverSample, std::numeric_limits<typename Im1Type::value_type>::quiet_NaN());
 
-                Adapter::Reslice<Interp::Linear, Im2Type> interp2 (parameters.im2_image, midway_header, parameters.transformation.get_transform_half_inverse(), NoOversample, std::numeric_limits<typename Im2Type::value_type>::quiet_NaN());
+                Adapter::Reslice<Interp::Linear, Im2Type> interp2 (parameters.im2_image, midway_header, parameters.transformation.get_transform_half_inverse(), Adapter::AutoOverSample, std::numeric_limits<typename Im2Type::value_type>::quiet_NaN());
 
                 const auto extent = parameters.get_extent();
 
@@ -237,7 +236,9 @@ namespace MR
                   return 0.0;
                 }
 
-                const Eigen::Vector3d pos = Eigen::Vector3d(default_type(iter.index(0)), default_type(iter.index(0)), default_type(iter.index(0)));
+                const Eigen::Vector3d pos = Eigen::Vector3d(default_type(iter.index(0)),
+                                                            default_type(iter.index(1)),
+                                                            default_type(iter.index(2)));
                 params.processed_image_interp->voxel(pos);
                 typename Params::Im1ValueType val1;
                 typename Params::Im2ValueType val2;

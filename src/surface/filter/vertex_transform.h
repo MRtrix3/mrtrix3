@@ -59,7 +59,7 @@ namespace MR
           }
 
         private:
-          const Header& header;
+          const Header header;
           Transform transform;
           transform_t mode;
 

@@ -82,7 +82,7 @@ void run ()
   coms = coms.array().colwise() / masses;
 
   if (!get_options("voxelspace").size())
-    coms = (image.transform() * coms.transpose()).transpose();
+    coms = (Transform (image).voxel2scanner * coms.transpose()).transpose();
 
   auto opt = get_options ("output");
   if (opt.size()) {

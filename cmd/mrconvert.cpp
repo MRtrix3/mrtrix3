@@ -286,7 +286,10 @@ void permute_slice_direction (Header& H, const vector<int>& axes)
   if (slice_encoding_it == H.keyval().end()) {
     const axis_vector_type orig_dir({0, 0, 1});
     const axis_vector_type new_dir(orig_dir[axes[0]], orig_dir[axes[1]], orig_dir[axes[2]]);
-    slice_encoding_it->second = Metadata::BIDS::vector2axisid(new_dir);
+    // Slice axis not moved by the permutation: implicit "k" remains valid
+    if (new_dir == orig_dir)
+      return;
+    H.keyval().insert ({ "SliceEncodingDirection", Metadata::BIDS::vector2axisid(new_dir) });
     WARN("Header field \"SliceEncodingDirection\" inferred to be \"k\" in input image"
          " and then transformed according to axis permutation"
          " in order to preserve validity of existing header field \"SliceTiming\"");
@@ -441,9 +444,8 @@ void run ()
       add_to_command_history = false;
     auto entry = header_out.keyval().find (opt[n][0]);
     if (entry == header_out.keyval().end()) {
-      if (std::string(opt[n][0]) != "command_history") {
+      if (std::string(opt[n][0]) != "command_history")
         WARN ("No header key/value entry \"" + opt[n][0] + "\" found; ignored");
-      }
     } else {
       header_out.keyval().erase (entry);
     }
