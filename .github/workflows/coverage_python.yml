@@ -189,6 +189,9 @@ jobs:
               counts['passed'] += 1
           return dict(counts, failed_tests=sorted(failed_tests))
 
+        with open('report/coverage.json') as f:
+          data = json.load(f)
+
         steps = (('pythonci', 'ctest -L pythonci', True),
                  ('script_other', 'ctest -L script -LE pythonci', False))
         meta = {
@@ -209,6 +212,7 @@ jobs:
             'python': platform.python_version(),
             'python_executable': sys.executable,
             'coverage': coverage.__version__,
+            'branch_coverage': data['meta']['branch_coverage'],
             'compiler': version([cache['CMAKE_CXX_COMPILER'], '--version']),
             'cmake': version([cache['CMAKE_COMMAND'], '--version']),
             # TODO List the third-party neuroimaging software and versions once installed
@@ -233,9 +237,7 @@ jobs:
                   'branch_total': s['num_branches'],
                   'branch_covered': s['covered_branches'],
                   'branch_percent': percent(s['covered_branches'], s['num_branches'])}
-        with open('report/coverage.json') as f:
-          data = json.load(f)
-        summary = {'root': os.getcwd(),
+        summary ={'root': os.getcwd(),
                    'files': [dict(filename=name, **summarise(content['summary']))
                              for name, content in sorted(data['files'].items())],
                    **summarise(data['totals'])}
@@ -254,6 +256,10 @@ jobs:
           return text
         tests = ', '.join(describe(label) for label, _, _ in steps)
         config = meta['configuration']
+        # Per-file table, as printed to the log; "Missing" lists unexecuted lines and,
+        # as "<line>-><line>", branches never taken (branch measurement: [run] branch in .coveragerc)
+        per_file = subprocess.run([sys.executable, '-m', 'coverage', 'report', '--format=markdown', '--show-missing'],
+                                  capture_output=True, text=True, check=True).stdout
         with open(env['GITHUB_STEP_SUMMARY'], 'a') as f:
           f.write('\n'.join([
             f'## Python coverage of `dev` @ `{meta["commit"][:9]}`',
@@ -265,6 +271,11 @@ jobs:
             *rows,
             '',
             f'Test outcomes: {tests}',
+            '',
+            '<details><summary>Per-file coverage, with unexecuted lines and branches</summary>',
+            '',
+            per_file,
+            '</details>',
             '',
             'Full report: artifact `python-coverage-report` of this run',
             '']))
