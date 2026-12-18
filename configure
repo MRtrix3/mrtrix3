@@ -1470,35 +1470,36 @@ int main() { Foo f; }
   #   the OpenGL import libraries are absent, because Qt resolves OpenGL dynamically;
   #   the dependency only surfaces when a GUI command is linked, as gl_core_3_3.cpp
   #   calls the platform proc-address resolver (wglGetProcAddress on Windows, from
-  #   opengl32) directly. Newer Qt5 / mingw-w64 packaging no longer lists those
-  #   libraries in qmake's LIBS, so this check reproduces the same link dependency
-  #   to catch a missing OpenGL library during configure rather than during build.
-  compile_check ('OpenGL function loading', 'OpenGL',
-                 cpp_flags + qt_cflags, ld_flags + qt_ldflags, '''
+  #   opengl32; glXGetProcAddressARB elsewhere, from libGL) directly. Newer Qt5 /
+  #   mingw-w64 packaging no longer lists those libraries in qmake's LIBS, so this
+  #   check reproduces the same link dependency to catch a missing OpenGL library
+  #   during configure rather than during build.
+  #   On macOS, gl_core_3_3.cpp loads the OpenGL framework with dlopen() at run time,
+  #   so there is no link-time dependency to check.
+  if system != 'darwin':
+    compile_check ('OpenGL function loading', 'OpenGL',
+                   cpp_flags + qt_cflags, ld_flags + qt_ldflags, '''
 #if defined(_WIN32)
 # include <windows.h>
 # include <GL/gl.h>
-#elif defined(__APPLE__)
-# include <dlfcn.h>
 #else
 # include <GL/glx.h>
 #endif
 
 int main()
 {
-  // Reference the same per-platform proc-address resolver as gl_core_3_3.cpp, so
-  //   that the corresponding OpenGL library must be resolved at link time. The
-  //   resolved pointer is folded into the return value to prevent the call being
-  //   optimised away, while leaving the program safe to run without a current
-  //   OpenGL context (the resolver returns null rather than faulting):
+  // Call the same per-platform proc-address resolver as gl_core_3_3.cpp, so that
+  //   the corresponding OpenGL library must be resolved at link time. The result is
+  //   deliberately not examined: without a current OpenGL context the resolver may
+  //   legitimately return null (wglGetProcAddress() always does for OpenGL 1.1
+  //   functions such as glClear(), which gl_core_3_3.cpp obtains from opengl32.dll
+  //   via GetProcAddress() instead).
 #if defined(_WIN32)
-  PROC address = wglGetProcAddress ("glClear");
-#elif defined(__APPLE__)
-  void *address = dlsym (RTLD_DEFAULT, "glClear");
+  wglGetProcAddress ("glClear");
 #else
-  __GLXextFuncPtr address = glXGetProcAddressARB (reinterpret_cast<const GLubyte *> ("glClear"));
+  glXGetProcAddressARB (reinterpret_cast<const GLubyte*> ("glClear"));
 #endif
-  return address == nullptr ? 0 : 0;
+  return 0;
 }
 ''')
 
