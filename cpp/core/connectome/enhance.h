@@ -16,9 +16,6 @@
 
 #pragma once
 
-#include <memory>
-#include <stdint.h>
-
 #include "types.h"
 
 #include "connectome/mat2vec.h"
@@ -42,8 +39,8 @@ private:
 class NBS : public Stats::TFCE::EnhancerBase {
 public:
   NBS() = delete;
-  NBS(const node_t i) : threshold(0.0) { initialise(i); }
-  NBS(const node_t i, const value_type t) : threshold(t) { initialise(i); }
+  NBS(const node_t i) : NBS(i, 0.0) {}
+  NBS(const node_t i, const value_type t) : threshold(t), num_nodes(i) {}
   NBS(const NBS &that) = default;
   virtual ~NBS() {}
 
@@ -54,11 +51,10 @@ public:
   void operator()(in_column_type, const value_type, out_column_type) const override;
 
 protected:
-  std::shared_ptr<std::vector<std::vector<size_t>>> adjacency;
   value_type threshold;
 
 private:
-  void initialise(const node_t);
+  node_t num_nodes;
 };
 
 } // namespace MR::Connectome::Enhance
