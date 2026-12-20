@@ -214,6 +214,9 @@ namespace MR {
               case 0x0002U:
                 samples_per_pixel = item.get_uint (0, samples_per_pixel);
                 return;
+              case 0x0008U:
+                number_of_frames = item.get_uint (0, number_of_frames);
+                return;
               case 0x0010U:
                 dim[1] = item.get_uint (0, dim[1]);
                 return;
@@ -242,18 +245,10 @@ namespace MR {
           case 0x0054U:
             switch (item.element) {
               case 0x0080U:
-                {
-                  const auto slice_vector = item.get_uint();
-                  for (size_t n = 0; n < slice_vector.size(); ++n) {
-                    if (slice_vector[n] != n+1) {
-                      WARN ("non-sequential SliceVector detected in DICOM file - slices are likely to be incorrectly ordered");
-                      break;
-                    }
-                  }
-                }
+                slice_vector = item.get_uint();
                 return;
               case 0x0081U:
-                number_of_slices = item.get_uint(0, number_of_slices);
+                number_of_slices = item.get_uint (0, number_of_slices);
                 return;
             }
             return;
@@ -732,6 +727,54 @@ namespace MR {
         if (pe_scheme.col(3).sum())
           return pe_scheme;
         return pe_scheme.leftCols(3);
+      }
+
+
+
+      vector<size_t> Frame::get_multislice_frame_order () const
+      {
+        // For DICOM objects holding all slices of one or more volumes as frames of a
+        // single instance (e.g. Nuclear Medicine RECON TOMO / RECON GATED TOMO), return
+        // the index of the frame holding each slice of each volume, in order of
+        // increasing slice index.
+        // The frames of each volume must be consecutive, as is the case whenever
+        // Slice Vector (0054,0080) is the last (most rapidly varying) entry of the
+        // Frame Increment Pointer (0028,0009), as the DICOM standard requires for these
+        // image types; each Slice Vector entry is the 1-based slice index of a frame.
+        assert (number_of_slices && number_of_frames);
+        const std::string context = "DICOM file \"" + filename + "\" (Number of Frames: " + str(number_of_frames)
+                                    + "; Number of Slices: " + str(number_of_slices) + ")";
+        if (number_of_frames % number_of_slices)
+          throw Exception ("number of frames is not a multiple of the number of slices in " + context);
+        if (slice_vector.size() && slice_vector.size() != number_of_frames)
+          throw Exception ("Slice Vector has " + str(slice_vector.size()) + " entries for " + str(number_of_frames)
+                           + " frames in " + context);
+
+        if (transfer_syntax_supported) {
+          const size_t frame_bytes = dim[0] * dim[1] * (bits_alloc/8) * samples_per_pixel;
+          if (data_size < number_of_frames * frame_bytes)
+            throw Exception ("pixel data (" + str(data_size) + " bytes) too small for "
+                             + str(number_of_frames) + " frames of " + str(frame_bytes) + " bytes in " + context);
+        }
+
+        vector<size_t> order (number_of_frames);
+        bool reordered = false;
+        for (size_t first = 0; first < number_of_frames; first += number_of_slices) {
+          vector<bool> found (number_of_slices, false);
+          for (size_t n = first; n < first + number_of_slices; ++n) {
+            const size_t slice = slice_vector.size() ? slice_vector[n] : n - first + 1;
+            if (slice < 1 || slice > number_of_slices || found[slice-1])
+              throw Exception ("unsupported arrangement of frames in " + context
+                               + ": each block of " + str(number_of_slices) + " consecutive frames"
+                               + " must hold each slice exactly once according to Slice Vector");
+            found[slice-1] = true;
+            order[first + slice - 1] = n;
+            reordered |= (n != first + slice - 1);
+          }
+        }
+        if (reordered)
+          INFO ("reordering frames of " + context + " according to Slice Vector");
+        return order;
       }
 
 

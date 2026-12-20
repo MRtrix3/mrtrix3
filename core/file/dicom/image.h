@@ -36,7 +36,7 @@ namespace MR {
             acq_dim[0] = acq_dim[1] = dim[0] = dim[1] = instance =
                 series_num = acq = sequence = echo_index = grad_number = UINT_MAX;
             samples_per_pixel = 1;
-            number_of_slices = 0;
+            number_of_frames = number_of_slices = 0;
             position_vector[0] = position_vector[1] = position_vector[2] = NaN;
             orientation_x[0] = orientation_x[1] = orientation_x[2] = NaN;
             orientation_y[0] = orientation_y[1] = orientation_y[2] = NaN;
@@ -57,7 +57,7 @@ namespace MR {
             bipolar_flag = readoutmode_flag = 0;
           }
 
-          size_t acq_dim[2], dim[2], series_num, instance, acq, sequence, echo_index, grad_number, samples_per_pixel, number_of_slices;
+          size_t acq_dim[2], dim[2], series_num, instance, acq, sequence, echo_index, grad_number, samples_per_pixel, number_of_frames, number_of_slices;
           Eigen::Vector3d position_vector, orientation_x, orientation_y, orientation_z, G, G_prs;
           default_type distance, pixel_size[2], slice_thickness, slice_spacing, scale_slope, scale_intercept, bvalue;
           size_t data, bits_alloc, data_size, frame_offset;
@@ -70,7 +70,7 @@ namespace MR {
           default_type pixel_bandwidth, bandwidth_per_pixel_phase_encode, echo_time, inversion_time, repetition_time, flip_angle, partial_fourier, time_after_start;
           size_t echo_train_length;
           size_t bipolar_flag, readoutmode_flag;
-          vector<uint32_t> index;
+          vector<uint32_t> index, slice_vector;
           vector<default_type> flip_angles;
 
           bool operator< (const Frame& frame) const {
@@ -130,6 +130,7 @@ namespace MR {
           static default_type get_slice_separation (const vector<Frame*>& frames, size_t nslices);
           static std::string get_DW_scheme (const vector<Frame*>& frames, const size_t nslices, const transform_type& image_transform);
           static Eigen::MatrixXd get_PE_scheme (const vector<Frame*>& frames, const size_t nslices);
+          vector<size_t> get_multislice_frame_order () const;
 
           friend std::ostream& operator<< (std::ostream& stream, const Frame& item);
       };

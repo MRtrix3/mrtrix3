@@ -124,6 +124,7 @@ namespace MR {
         }
 
         default_type slice_separation = Frame::get_slice_separation (frames, dim[1]);
+        default_type slice_direction = 1.0;
 
         if (series[0]->study->name.size())
           add_line (H.keyval()["comments"], std::string ("study: " + series[0]->study->name + " [ " + series[0]->image_type + " ]"));
@@ -207,8 +208,40 @@ namespace MR {
             H.keyval()["FlipAngle"] = join (frame.flip_angles, ",");
         }
 
+        // Some DICOM objects hold all slices of one or more volumes as the frames of
+        // each instance (e.g. Nuclear Medicine RECON TOMO / RECON GATED TOMO), with
+        // Number of Slices (0054,0081) giving the number of slices per volume.
+        // This does not apply where each instance holds a single slice (as in
+        // conventional PET, for which Number of Slices is instead the maximum number
+        // of slices in the series): there, slices are determined from the positions
+        // of the instances, as for any other modality.
+        const bool multislice_frames = frame.number_of_slices && frame.number_of_frames &&
+                                       !image.frames.size() && dim[1] == 1;
+        size_t num_slices = dim[1];
+        size_t num_volumes = dim[0]*dim[2];
+        vector<vector<size_t>> frame_order;
+        bool frames_in_order = true;
+        if (multislice_frames) {
+          num_slices = frame.number_of_slices;
+          for (const auto f : frames) {
+            frame_order.push_back (f->get_multislice_frame_order());
+            if (frame_order.back().size() != frame_order.front().size())
+              throw Exception ("inconsistent number of frames between DICOM files of image \"" + H.name() + "\"");
+            for (size_t n = 0; n < frame_order.back().size(); ++n)
+              frames_in_order &= (frame_order.back()[n] == n);
+          }
+          num_volumes *= frame_order.front().size() / num_slices;
+          // Spacing Between Slices (0018,0088) is negative for Nuclear Medicine
+          // reconstructions whose slices are stacked in front of the first slice
+          // (i.e. opposite to the cross product of row & column directions)
+          if (slice_separation < 0.0) {
+            slice_separation = -slice_separation;
+            slice_direction = -1.0;
+          }
+        }
+
         size_t nchannels = image.samples_per_pixel;
-        if (nchannels == 1 && !image.frames.size() && transfer_syntax_supported && frame.number_of_slices == 0) {
+        if (nchannels == 1 && !image.frames.size() && transfer_syntax_supported && !multislice_frames) {
           // only guess number of samples per pixel if not explicitly set in
           // DICOM and not using multi-frame:
           nchannels = image.data_size / (frame.dim[0] * frame.dim[1] * (frame.bits_alloc/8));
@@ -216,7 +249,7 @@ namespace MR {
             INFO ("data segment is larger than expected from image dimensions - interpreting as multi-channel data");
         }
 
-        H.ndim() = 3 + (dim[0]*dim[2]>1) + (nchannels>1);
+        H.ndim() = 3 + (num_volumes>1) + (nchannels>1);
 
         size_t current_axis = 0;
 
@@ -235,12 +268,12 @@ namespace MR {
         H.spacing(1) = frame.pixel_size[1];
 
         H.stride(2) = ++current_axis;
-        H.size(2) = frame.number_of_slices != 0 ? frame.number_of_slices : dim[1];
+        H.size(2) = num_slices;
         H.spacing(2) = slice_separation;
 
-        if (dim[0]*dim[2] > 1) {
+        if (num_volumes > 1) {
           H.stride(current_axis) = current_axis+1;
-          H.size(current_axis) = dim[0]*dim[2];
+          H.size(current_axis) = num_volumes;
           ++current_axis;
         }
 
@@ -272,9 +305,9 @@ namespace MR {
           M(1,1) = -frame.orientation_y[1];
           M(2,1) = +frame.orientation_y[2];
 
-          M(0,2) = -frame.orientation_z[0];
-          M(1,2) = -frame.orientation_z[1];
-          M(2,2) = +frame.orientation_z[2];
+          M(0,2) = -slice_direction * frame.orientation_z[0];
+          M(1,2) = -slice_direction * frame.orientation_z[1];
+          M(2,2) = +slice_direction * frame.orientation_z[2];
 
           M(0,3) = -frame.position_vector[0];
           M(1,3) = -frame.position_vector[1];
@@ -372,6 +405,20 @@ namespace MR {
           return io_handler;
         }
 
+        // Segments of image data, in order: (index into frames, byte offset of segment
+        // in file); one per file, or one per frame of each file where frames need reordering
+        vector<std::pair<size_t,size_t>> segments;
+        if (frames_in_order) {
+          for (size_t n = 0; n < frames.size(); ++n)
+            segments.push_back ({ n, frames[n]->data });
+        }
+        else {
+          const size_t frame_bytes = frame.dim[0] * frame.dim[1] * (frame.bits_alloc/8) * nchannels;
+          for (size_t n = 0; n < frames.size(); ++n)
+            for (const auto index : frame_order[n])
+              segments.push_back ({ n, frames[n]->data + index * frame_bytes });
+        }
+
         if (image.images_in_mosaic) {
 
           INFO ("DICOM image \"" + H.name() + "\" is in mosaic format");
@@ -416,8 +463,8 @@ namespace MR {
 
           MR::ImageIO::VariableScaling* handler = new MR::ImageIO::VariableScaling (H);
 
-          for (size_t n = 0; n < frames.size(); ++n)
-            handler->scale_factors.push_back ({ frames[n]->scale_intercept, frames[n]->scale_slope });
+          for (const auto& segment : segments)
+            handler->scale_factors.push_back ({ frames[segment.first]->scale_intercept, frames[segment.first]->scale_slope });
 
           io_handler.reset (handler);
         }
@@ -427,8 +474,8 @@ namespace MR {
 
         }
 
-        for (size_t n = 0; n < frames.size(); ++n)
-          io_handler->files.push_back (File::Entry (frames[n]->filename, frames[n]->data));
+        for (const auto& segment : segments)
+          io_handler->files.push_back (File::Entry (frames[segment.first]->filename, segment.second));
 
         return io_handler;
       }
