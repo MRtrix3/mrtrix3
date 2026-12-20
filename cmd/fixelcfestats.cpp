@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -73,6 +73,10 @@ void usage ()
     "all fixels in the template will be initialy visible when the output fixel directory is loaded in mrview. Those fixels "
     "outside the processing mask will immediately disappear from view as soon as any data-file-based fixel colouring or "
     "thresholding is applied."
+
+  + "For Connectivity-based Fixel Enhancement, use of the -nonstationarity option for empirical non-stationarity correction "
+    "is generally discouraged, unless the data are of exceptionally high quality. The intrinsic non-stationarity correction "
+    "that is applied by default (i.e. if the -cfe_legacy option is not used) provides superior statistical power in most scenarios."
 
   + Math::Stats::GLM::column_ones_description;
 
@@ -328,13 +332,12 @@ void run()
     if (mask.value() && !matrix.size (f))
       ++num_unconnected_fixels;
   }
-  if (num_unconnected_fixels) {
+  if (num_unconnected_fixels)
     WARN ("A total of " + str(num_unconnected_fixels) + " fixels " +
           (mask_fixels == num_fixels ? "" : "in the provided mask ") +
           "do not possess any streamlines-based connectivity; "
           "these will not be enhanced by CFE, and hence cannot be "
           "tested for statistical significance");
-  }
 
   Header output_header (dynamic_cast<SubjectFixelImport*>(importer[0].get())->header());
   output_header.keyval()["cfe_dh"] = str(cfe_dh);
@@ -363,9 +366,8 @@ void run()
   }
   if (nans_in_data) {
     CONSOLE ("Non-finite values present in data; rows will be removed from fixel-wise design matrices accordingly");
-    if (!extra_columns.size()) {
+    if (!extra_columns.size())
       CONSOLE ("(Note that this will result in slower execution than if such values were not present)");
-    }
   }
 
   // Only add contrast matrix row number to image outputs if there's more than one hypothesis
@@ -453,9 +455,8 @@ void run()
   if (!get_options ("notest").size()) {
 
     const bool fwe_strong = get_options("strong").size();
-    if (fwe_strong && num_hypotheses == 1) {
+    if (fwe_strong && num_hypotheses == 1)
       WARN("Option -strong has no effect when testing a single hypothesis only");
-    }
 
     matrix_type null_distribution, uncorrected_pvalues;
     count_matrix_type null_contributions;

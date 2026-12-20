@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -72,7 +72,7 @@ namespace MR
 
     const char* AUTHOR = nullptr;
     const char* COPYRIGHT =
-       "Copyright (c) 2008-2023 the MRtrix3 contributors.\n"
+       "Copyright (c) 2008-2026 the MRtrix3 contributors.\n"
        "\n"
        "This Source Code Form is subject to the terms of the Mozilla Public\n"
        "License, v. 2.0. If a copy of the MPL was not distributed with this\n"
@@ -212,6 +212,8 @@ namespace MR
     const char* argtype_description (ArgType type)
     {
       switch (type) {
+        case Boolean:
+          return ("boolean");
         case Integer:
           return ("integer");
         case Float:
@@ -503,6 +505,9 @@ namespace MR
         case Undefined:
           assert (0);
           break;
+        case Boolean:
+          stream << "BOOL";
+          break;
         case Integer:
           stream << "INT " << limits.i.min << " " << limits.i.max;
           break;
@@ -613,12 +618,10 @@ namespace MR
       if (help_display_command.size()) {
         std::string help_string = get_help_string (1);
         FILE* file = popen (help_display_command.c_str(), "w");
-        if (!file) {
+        if (!file)
           INFO ("error launching help display command \"" + help_display_command + "\": " + strerror (errno));
-        }
-        else if (fwrite (help_string.c_str(), 1, help_string.size(), file) != help_string.size()) {
+        else if (fwrite (help_string.c_str(), 1, help_string.size(), file) != help_string.size())
           INFO ("error sending help page to display command \"" + help_display_command + "\": " + strerror (errno));
-        }
 
         if (pclose (file) == 0)
           return;
@@ -858,7 +861,7 @@ namespace MR
       if (DESCRIPTION.size()) {
         s += "Description\n-----------\n\n";
         for (size_t i = 0; i < DESCRIPTION.size(); ++i) {
-          auto desc = split_lines (DESCRIPTION[i], false);
+          auto desc = split_lines (escape_special (DESCRIPTION[i]), false);
           s += desc[0];
           for (size_t n = 1; n < desc.size(); ++n)
             s += " |br|\n" + desc[n];
@@ -1071,12 +1074,11 @@ namespace MR
         throw 0;
       }
 
-      size_t num_args_required = 0, num_command_arguments = 0;
+      size_t num_args_required = 0;
       size_t num_optional_arguments = 0;
 
       ArgFlags flags = None;
       for (size_t i = 0; i < ARGUMENTS.size(); ++i) {
-        ++num_command_arguments;
         if (ARGUMENTS[i].flags) {
           if (flags && flags != ARGUMENTS[i].flags)
             throw Exception ("FIXME: all arguments declared optional() or allow_multiple() should have matching flags in command-line syntax");

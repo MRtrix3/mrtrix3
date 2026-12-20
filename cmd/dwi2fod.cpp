@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -17,11 +17,11 @@
 #include "command.h"
 #include "header.h"
 #include "image.h"
-#include "phase_encoding.h"
 #include "algo/threaded_loop.h"
 #include "dwi/gradient.h"
 #include "dwi/shells.h"
 #include "math/SH.h"
+#include "metadata/phase_encoding.h"
 
 #include "dwi/sdeconv/csd.h"
 #include "dwi/sdeconv/msmt_csd.h"
@@ -201,10 +201,9 @@ class MSMT_Processor { MEMALIGN (MSMT_Processor)
       dwi_data = dwi_image.row(3);
 
       sdeconv (dwi_data, output_data);
-      if (sdeconv.niter >= sdeconv.shared.problem.max_niter) {
+      if (sdeconv.niter >= sdeconv.shared.problem.max_niter)
         INFO ("voxel [ " + str (dwi_image.index(0)) + " " + str (dwi_image.index(1)) + " " + str (dwi_image.index(2)) +
             " ] did not reach full convergence");
-      }
 
       size_t j = 0;
       for (size_t i = 0; i < odf_images.size(); ++i) {
@@ -270,7 +269,7 @@ void run ()
     shared.init();
 
     DWI::stash_DW_scheme (header_out, shared.grad);
-    PhaseEncoding::clear_scheme (header_out);
+    Metadata::PhaseEncoding::clear_scheme (header_out.keyval());
 
     header_out.size(3) = shared.nSH();
     auto fod = Image<float>::create (argument[3], header_out);

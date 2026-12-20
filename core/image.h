@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -505,8 +505,10 @@ namespace MR
 
 
 
+  // takes its own copy of the image (or adapter), which can be traversed
+  // even if the caller's is const, and leaves the caller's position untouched
   template <class ImageType>
-    std::string __save_generic (ImageType& x, const std::string& filename, bool use_multi_threading) {
+    std::string __save_generic (ImageType x, const std::string& filename, bool use_multi_threading) {
       auto out = Image<typename ImageType::value_type>::create (filename, x);
       if (use_multi_threading)
         threaded_copy (x, out);
@@ -539,10 +541,15 @@ namespace MR
   //! display the contents of an image in MRView (for debugging only)
   template <class ImageType>
     typename enable_if_image_type<ImageType,void>::type display (ImageType& x) {
-      std::string filename = save (x, "-");
+      std::string filename = save (x, File::name_tempfile ("mif"));
       CONSOLE ("displaying image \"" + filename + "\"");
-      if (system (("bash -c \"mrview " + filename + "\"").c_str()))
+      if (system (("bash -c \"mrview " + filename + "\"").c_str())) {
         WARN (std::string("error invoking viewer: ") + strerror(errno));
+        // the viewer deletes the temporary image once read; remove it if that did not happen
+        try {
+           File::remove (filename);
+        } catch (Exception &) {}
+      }
     }
 
 

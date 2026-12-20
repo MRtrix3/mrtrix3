@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -481,11 +481,10 @@ void run () {
 
   opt = get_options ("datatype");
   if (opt.size()) {
-    if (writer_type == DEC || writer_type == TOD) {
+    if (writer_type == DEC || writer_type == TOD)
       WARN ("Can't manually set datatype for " + str(Mapping::writer_dims[writer_type]) + " processing - overriding to Float32");
-    } else {
+    else
       header.datatype() = DataType::parse (opt[0][0]);
-    }
   }
 
   const bool have_weights = get_options ("tck_weights_in").size();

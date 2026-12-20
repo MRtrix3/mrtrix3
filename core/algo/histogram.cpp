@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -101,7 +101,7 @@ namespace MR
         assert (data.size());
         const size_t lower_index = std::round (0.25*data.size());
         std::nth_element (data.begin(), data.begin() + lower_index, data.end());
-        const default_type lower = data[data.size()/4];
+        const default_type lower = data[lower_index];
         const size_t upper_index = std::round (0.75*data.size());
         std::nth_element (data.begin(), data.begin() + upper_index, data.end());
         const default_type upper = data[upper_index];

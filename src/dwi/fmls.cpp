@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -66,23 +66,21 @@ namespace MR {
 
         opt = get_options ("fmls_integral");
         if (opt.size()) {
-          if (no_thresholds) {
+          if (no_thresholds)
             WARN ("Option -fmls_integral ignored: -fmls_no_thresholds overrides this");
-          } else {
+          else
             segmenter.set_integral_threshold (default_type(opt[0][0]));
-          }
         }
 
         opt = get_options ("fmls_peak_value");
         if (opt.size()) {
-          if (no_thresholds) {
+          if (no_thresholds)
             WARN ("Option -fmls_peak_value ignored: -fmls_no_thresholds overrides this");
-          } else {
+          else
             segmenter.set_peak_value_threshold (default_type(opt[0][0]));
-          }
         }
 
-        opt = get_options ("fmls_merge_ratio");
+        opt = get_options ("fmls_lobe_merge_ratio");
         if (opt.size())
           segmenter.set_lobe_merge_ratio (default_type(opt[0][0]));
 

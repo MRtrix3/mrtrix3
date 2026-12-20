@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -64,10 +64,9 @@ void run ()
     }
     writer (tck_scalar_output);
   }
-  if (reader2 (tck_scalar2)) {
+  if (reader2 (tck_scalar2))
     WARN ("No more track scalars left in input file \"" + std::string(argument[0]) +
           "\" after " + str(tck_scalar1.get_index()+1) + " streamlines; " +
           "but more data are present in input file \"" + std::string(argument[1]) + "\"");
-  }
 }
 

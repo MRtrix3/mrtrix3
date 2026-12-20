@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -122,9 +122,8 @@ void run ()
       header_count = to<size_t> (properties["count"]);
 
     step_size = properties.get_stepsize();
-    if ((!std::isfinite (step_size) || !step_size) && get_options ("histogram").size()) {
+    if ((!std::isfinite (step_size) || !step_size) && get_options ("histogram").size())
       WARN ("Do not have streamline step size with which to bin histogram; histogram will be generated using 1mm bin widths");
-    }
 
     std::unique_ptr<File::OFStream> dump;
     auto opt = get_options ("dump");

@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -82,12 +82,11 @@ void run ()
   }
   INFO ("Number of fixels in input peaks image: " + str(nfixels));
   if (all_unit_norm) {
-    if (dataname.size()) {
+    if (dataname.size())
       WARN ("Input peaks image appears to not include amplitude information; "
             "requested data file \"" + dataname + "\" will likely contain only ones");
-    } else {
+    else
       INFO ("All peaks have unit norm; no need to create amplitudes fixel data file");
-    }
   } else if (!dataname.size()) {
     dataname = "amplitudes.mif";
     INFO ("Peaks have variable amplitudes; will create additional fixel data file \"" + dataname + "\"");

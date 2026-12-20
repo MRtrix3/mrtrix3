@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -15,9 +15,10 @@
  */
 
 #include "mrtrix.h"
+#include "gui/dialog/file.h"
+#include "gui/mrview/qthelpers.h"
 #include "gui/mrview/window.h"
 #include "gui/mrview/tool/tractography/tractography.h"
-#include "gui/dialog/file.h"
 #include "gui/mrview/tool/list_model_base.h"
 #include "gui/mrview/tool/tractography/track_scalar_file.h"
 #include "gui/mrview/tool/tractography/tractogram.h"
@@ -394,7 +395,7 @@ namespace MR
             vector<std::string> list;
             QList<QUrl> urlList = mimeData->urls();
             for (int i = 0; i < urlList.size() && i < max_files; ++i) {
-                list.push_back (urlList.at (i).path().toUtf8().constData());
+                list.push_back (QtHelpers::url_to_std_string (urlList.at (i)));
             }
             try {
               tractogram_list_model->add_items (list, *this);
@@ -859,7 +860,7 @@ namespace MR
             +  Argument ("RangeMin,RangeMax").type_sequence_float()
 
             + Option ("tractography.tsf_thresh", "Set thresholds for the tractography scalar file. Requires -tractography.tsf_load already provided.").allow_multiple()
-            +  Argument ("ThresholdMin,ThesholdMax").type_sequence_float()
+            +  Argument ("ThresholdMin,ThresholdMax").type_sequence_float()
 
             + Option ("tractography.tsf_colourmap", "Sets the colourmap of the .tsf file as indexed in the tsf colourmap dropdown menu. Requires -tractography.tsf_load already.").allow_multiple()
             +   Argument ("index").type_integer();

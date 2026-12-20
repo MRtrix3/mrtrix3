@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -85,7 +85,6 @@ namespace MR
     {
       return in.ndim() == 3 && in.size(2) == 1;
     }
-
 
     FORCE_INLINE bool is_directions_filename (const std::string& path)
     {
@@ -298,6 +297,19 @@ namespace MR
         throw InvalidFixelDirectoryException ("Could not find directions image in directory " + fixel_directory_path);
 
       return header;
+    }
+
+    // Determine whether an image is a fixel data file residing within a valid fixel directory
+    FORCE_INLINE bool is_fixel_data_file_in_directory (const Header& H)
+    {
+      if (!is_data_file (H))
+        return false;
+      try {
+        const Header index_header = find_index_header (get_fixel_directory (H.name()));
+        return fixels_match (index_header, H);
+      } catch (Exception&) {
+        return false;
+      }
     }
 
     //! Generate a header for a sparse data file (Nx1x1) using an index image as a template

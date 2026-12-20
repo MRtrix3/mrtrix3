@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -20,7 +20,9 @@
 #include "command.h"
 #include "image.h"
 #include "progressbar.h"
+#include "types.h"
 #include "algo/threaded_loop.h"
+#include "metadata/bids.h"
 #include <numeric>
 
 using namespace MR;
@@ -42,11 +44,21 @@ void usage ()
     "you should run denoising before this command to not alter the noise structure, "
     "which would impact on dwidenoise's performance."
 
+    + "For best results, any form of filtering performed by the scanner should be disabled, whether "
+    "performed in the image domain or k-space. This includes elliptic filtering and other filters that "
+    "are often applied to reduce Gibbs ringing artifacts. While this method can still safely be applied "
+    "to such data, some residual ringing artefacts may still be present in the output."
+
     + "Note that this method is designed to work on images acquired with full k-space coverage. "
-    "Running this method on partial Fourier ('half-scan') data may lead to suboptimal and/or biased "
-    "results, as noted in the original reference below. There is currently no means of dealing with this; "
-    "users should exercise caution when using this method on partial Fourier data, and inspect its output "
-    "for any obvious artefacts. ";
+    "If this method is executed on data acquired with partial Fourier (eg. \"half-scan\") acceleration, "
+    "it may not fully remove all ringing artifacts, "
+    "and you may observe residuals of the original artifact in the partial Fourier direction. "
+    "Nonetheless, application of the method is still considered safe and worthwhile. "
+    "Users are however encouraged to acquired full-Fourier data where possible."
+
+    + "This version of the command does not support complex-valued input images; "
+    "if the input image is complex-valued, the command will terminate with an error. "
+    "The magnitude image should be provided instead.";
 
 
   ARGUMENTS
@@ -202,15 +214,15 @@ class ComputeSlice
         const int numlines = eig.cols();
         shifted.resize (n, 2*nsh+1);
 
-        int shifts [2*nsh+1];
+        vector<int> shifts(2*nsh+1);
         shifts[0] = 0;
         for (int j = 0; j < nsh; j++) {
           shifts[j+1] = j+1;
           shifts[1+nsh+j] = -(j+1);
         }
 
-        double TV1arr[2*nsh+1];
-        double TV2arr[2*nsh+1];
+        vector<double> TV1arr(2*nsh+1);
+        vector<double> TV2arr(2*nsh+1);
 
         for (int k = 0; k < numlines; k++) {
           shifted.col(0) = eig.col(k);
@@ -308,11 +320,10 @@ void run ()
   if (minW >= maxW)
     throw Exception ("minW must be smaller than maxW");
 
-  auto in = Image<value_type>::open (argument[0]);
-  Header header (in);
-
-  header.datatype() = DataType::from_command_line (DataType::Float32);
-  auto out = Image<value_type>::create (argument[1], header);
+  Header header_in (Header::open (argument[0]));
+  if (header_in.datatype().is_complex())
+    throw Exception ("This version of mrdegibbs does not support complex-valued input images; "
+                     "consider instead providing the magnitude image (e.g. \"mrcalc input.mif -abs magnitude.mif\")");
 
   vector<size_t> slice_axes = { 0, 1 };
   auto opt = get_options ("axes");
@@ -321,17 +332,17 @@ void run ()
     vector<uint32_t> axes = parse_ints<uint32_t> (opt[0][0]);
     if (axes.size() != 2)
       throw Exception ("slice axes must be specified as a comma-separated 2-vector");
-    if (size_t(std::max (axes[0], axes[1])) >= header.ndim())
+    if (size_t(std::max (axes[0], axes[1])) >= header_in.ndim())
       throw Exception ("slice axes must be within the dimensionality of the image");
     if (axes[0] == axes[1])
       throw Exception ("two independent slice axes must be specified");
     slice_axes = { size_t(axes[0]), size_t(axes[1]) };
   }
 
-  auto slice_encoding_it = header.keyval().find ("SliceEncodingDirection");
-  if (slice_encoding_it != header.keyval().end()) {
+  auto slice_encoding_it = header_in.keyval().find ("SliceEncodingDirection");
+  if (slice_encoding_it != header_in.keyval().end()) {
     try {
-      const Eigen::Vector3d slice_encoding_axis_onehot = Axes::id2dir (slice_encoding_it->second);
+      const Metadata::BIDS::axis_vector_type slice_encoding_axis_onehot = Metadata::BIDS::axisid2vector (slice_encoding_it->second);
       vector<size_t> auto_slice_axes = { 0, 0 };
       if (slice_encoding_axis_onehot[0])
         auto_slice_axes = { 1, 2 };
@@ -342,11 +353,10 @@ void run ()
       else
         throw Exception ("Fatal error: Invalid slice axis one-hot encoding [ " + str(slice_encoding_axis_onehot.transpose()) + " ]");
       if (axes_set_manually) {
-        if (slice_axes == auto_slice_axes) {
+        if (slice_axes == auto_slice_axes)
           INFO ("User's manual selection of within-slice axes consistent with \"SliceEncodingDirection\" field in image header");
-        } else {
+        else
           WARN ("Within-slice axes set using -axes option will be used, but is inconsistent with SliceEncodingDirection field present in image header (" + slice_encoding_it->second + ")");
-        }
       } else {
         if (slice_axes == auto_slice_axes) {
           INFO ("\"SliceEncodingDirection\" field in image header is consistent with default selection of first two axes as being within-slice");
@@ -361,7 +371,7 @@ void run ()
   }
 
   // build vector of outer axes:
-  vector<size_t> outer_axes (header.ndim());
+  vector<size_t> outer_axes (header_in.ndim());
   std::iota (outer_axes.begin(), outer_axes.end(), 0);
   for (const auto axis : slice_axes) {
     auto it = std::find (outer_axes.begin(), outer_axes.end(), axis);
@@ -370,6 +380,10 @@ void run ()
     outer_axes.erase (it);
   }
 
+  auto in = header_in.get_image<value_type>();
+  Header header_out (header_in);
+  header_out.datatype() = DataType::from_command_line (DataType::Float32);
+  auto out = Image<value_type>::create (argument[1], header_out);
   ThreadedLoop ("performing Gibbs ringing removal", in, outer_axes, slice_axes)
     .run_outer (ComputeSlice (outer_axes, slice_axes, nshifts, minW, maxW, in, out));
 }

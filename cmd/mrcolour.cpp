@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -102,15 +102,13 @@ void run ()
   } else if (colourmap.is_rgb) {
     if (!(H_in.ndim() == 4 && H_in.size(3) == 3))
       throw Exception ("\'rgb\' colourmap only applies to 4D images with 3 volumes");
-    if (get_options ("lower").size()) {
+    if (get_options ("lower").size())
       WARN ("Option -lower ignored: not compatible with \'rgb\' colourmap (a minimum of 0.0 is assumed)");
-    }
   } else {
     if (!(H_in.ndim() == 3 || (H_in.ndim() == 4 && H_in.size(3) == 1)))
       throw Exception ("For standard colour maps, command expects a 3D image as input");
-    if (get_options ("colour").size()) {
+    if (get_options ("colour").size())
       WARN ("Option -colour ignored: only applies if \'colour\' colourmap is used");
-    }
   }
 
   auto in = H_in.get_image<float>();

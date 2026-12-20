@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -83,19 +83,17 @@ namespace MR
           decomp.setThreshold (1e-5);
           decomp = decomp.compute (design);
           if (decomp.rank() < design.cols()) {
-            if (extra_factors) {
+            if (extra_factors)
               CONSOLE ("Design matrix is rank-deficient before addition of element-wise columns");
-            } else {
+            else
               WARN ("Design matrix is rank-deficient; processing may proceed, but manually checking your matrix is advised");
-            }
           } else {
             const default_type cond = Math::condition_number (design);
             if (cond > 100.0) {
-              if (extra_factors) {
+              if (extra_factors)
                 CONSOLE ("Design matrix conditioning is poor (condition number: " + str(cond, 6) + ") before the addition of element-wise columns");
-              } else {
+              else
                 WARN ("Design matrix conditioning is poor (condition number: " + str(cond, 6) + "); model fitting may be highly influenced by noise");
-              }
             } else {
               CONSOLE (std::string ("Design matrix condition number") + (extra_factors ? " (without element-wise columns)" : "") + ": " + str(cond, 6));
             }
@@ -182,7 +180,16 @@ namespace MR
 
         matrix_type solve_betas (const matrix_type& measurements, const matrix_type& design)
         {
+          // Eigen's "WORLD" version remains 3 for the Eigen3 library; the
+          // semantic-versioning major version (EIGEN_MAJOR_VERSION) became 5 as
+          // of the 5.0.0 release, which deprecated the runtime-argument overload
+          // of jacobiSvd() in favour of specifying the computation options as a
+          // template parameter.
+#if EIGEN_MAJOR_VERSION >= 5
+          return design.jacobiSvd<Eigen::ComputeThinU | Eigen::ComputeThinV>().solve (measurements);
+#else
           return design.jacobiSvd (Eigen::ComputeThinU | Eigen::ComputeThinV).solve (measurements);
+#endif
         }
 
 

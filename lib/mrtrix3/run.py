@@ -1,4 +1,4 @@
-# Copyright (c) 2008-2023 the MRtrix3 contributors.
+# Copyright (c) 2008-2026 the MRtrix3 contributors.
 #
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -16,10 +16,15 @@
 # note: deal with these warnings properly when we drop support for Python 2:
 # pylint: disable=unspecified-encoding
 
-import collections, itertools, os, shlex, signal, string, subprocess, sys, tempfile, threading
-from distutils.spawn import find_executable
-from mrtrix3 import ANSI, BIN_PATH, COMMAND_HISTORY_STRING, EXE_LIST, MRtrixBaseError, MRtrixError
+import collections, itertools, multiprocessing, os, shlex, signal, string, subprocess, sys, tempfile, threading
+from mrtrix3 import ANSI, BIN_PATH, COMMAND_HISTORY_STRING, CONFIG, EXE_LIST, MRtrixBaseError, MRtrixError
 from mrtrix3.utils import STRING_TYPES
+
+# Distutils removed in 3.12, but shutil.which not available in 2.7
+try:
+  from shutil import which as find_executable
+except ImportError:
+  from distutils.spawn import find_executable # pylint: disable=deprecated-module
 
 IOStream = collections.namedtuple('IOStream', 'handle filename')
 
@@ -148,6 +153,26 @@ class Shared(object):
       external_software_value = 1 if value <= 1 else value
       self.env['ITK_GLOBAL_NUMBER_OF_THREADS'] = str(external_software_value)
       self.env['OMP_NUM_THREADS'] = str(external_software_value)
+
+  # Number of threads to request from external software that is controlled via its own
+  #   command-line option (e.g. FSL "--nthr") rather than by environment variable.
+  # Unlike get_num_threads(), which reports only an explicit -nthreads request,
+  #   this resolves the number of threads that MRtrix3 C++ commands would themselves use,
+  #   following the same precedence (core/thread.cpp):
+  #   -nthreads option; MRTRIX_NTHREADS environment variable; NumberOfThreads config file entry;
+  #   number of hardware threads.
+  # A value of zero (multi-threading disabled) yields one thread.
+  def get_external_num_threads(self):
+    if self._num_threads is not None:
+      return max(1, self._num_threads)
+    for value in [ self.env.get('MRTRIX_NTHREADS'), CONFIG.get('NumberOfThreads') ]:
+      try:
+        value = int(value)
+      except (TypeError, ValueError):
+        continue
+      if value >= 0:
+        return max(1, value)
+    return multiprocessing.cpu_count()
 
   def get_scratch_dir(self):
     return self._scratch_dir
@@ -473,7 +498,7 @@ def command(cmd, **kwargs): #pylint: disable=unused-variable
   if shared.get_scratch_dir():
     with shared.lock:
       with open(os.path.join(shared.get_scratch_dir(), 'log.txt'), 'a') as outfile:
-        outfile.write(cmdstring + '\n')
+        outfile.write(' '.join(cmdsplit) + '\n')
 
   return CommandReturn(return_stdout, return_stderr)
 

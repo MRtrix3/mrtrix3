@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -432,12 +432,11 @@ void run ()
   }
 
   if (modulate_jac) {
-    if (fod_reorientation) {
+    if (fod_reorientation)
       WARN ("Input image being interpreted as FOD data (user requested FOD reorientation); "
           "FOD-based modulation would be more appropriate for such data than the requested Jacobian modulation.");
-    } else if (is_possible_fod_image) {
+    else if (is_possible_fod_image)
       WARN ("Jacobian modulation performed on possible SH series image. Did you mean FOD modulation?");
-    }
     if (!linear && !warp.valid())
       throw Exception ("Jacobian modulation requires linear or nonlinear transformation");
   }
@@ -466,10 +465,9 @@ void run ()
                            + ")");
         }
         INFO ("DW gradients detected and will be reoriented");
-        if (!test.isIdentity (0.001)) {
+        if (!test.isIdentity (0.001))
           WARN ("the input linear transform contains shear or anisotropic scaling and "
                 "therefore should not be used to reorient directions / diffusion gradients");
-        }
         for (ssize_t n = 0; n < grad.rows(); ++n) {
           Eigen::Vector3d grad_vector = grad.block<1,3>(n,0);
           grad.block<1,3>(n,0) = rotation * grad_vector;
@@ -486,10 +484,9 @@ void run ()
     auto hit = input_header.keyval().find ("directions");
     if (hit != input_header.keyval().end()) {
       INFO ("Header entry \"directions\" detected and will be reoriented");
-      if (!test.isIdentity (0.001)) {
+      if (!test.isIdentity (0.001))
         WARN ("the input linear transform contains shear or anisotropic scaling and "
               "therefore should not be used to reorient directions / diffusion gradients");
-      }
       try {
         const auto lines = split_lines (hit->second);
         if (lines.size() != size_t(input_header.size(3)))
@@ -588,7 +585,7 @@ void run ()
 
     if (interp == 0)
       output_header.datatype() = DataType::from_command_line (input_header.datatype());
-    auto output = Image<float>::create (argument[1], output_header).with_direct_io();
+    auto output = Image<float>::create (argument[1], output_header);
 
     switch (interp) {
       case 0:
@@ -630,7 +627,7 @@ void run ()
       add_line (output_header.keyval()["comments"], std::string ("resliced using warp image \"" + warp.name() + "\""));
     }
 
-    auto output = Image<float>::create(argument[1], output_header).with_direct_io();
+    auto output = Image<float>::create(argument[1], output_header);
 
     if (warp.ndim() == 5) {
       Image<default_type> warp_deform;
@@ -669,8 +666,8 @@ void run ()
   // No reslicing required, so just modify the header and do a straight copy of the data
   } else {
 
-    if (get_options ("midway").size())
-      throw Exception ("midway option given but no template image defined");
+    if (get_options ("midway_space").size())
+      throw Exception ("midway_space option given but no template image defined");
 
     INFO ("image will not be regridded");
     Eigen::MatrixXd rotation = linear_transform.linear();
@@ -684,7 +681,7 @@ void run ()
       output_header.transform() = linear_transform;
     else
       output_header.transform() = linear_transform.inverse() * output_header.transform();
-    auto output = Image<float>::create (argument[1], output_header).with_direct_io();
+    auto output = Image<float>::create (argument[1], output_header);
     copy_with_progress (input, output);
 
     if (fod_reorientation || modulate_jac) {

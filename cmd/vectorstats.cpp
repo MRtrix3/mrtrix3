@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -176,9 +176,8 @@ void run()
   const bool nans_in_data = !data.allFinite();
   if (nans_in_data) {
     INFO ("Non-finite values present in data; rows will be removed from element-wise design matrices accordingly");
-    if (!extra_columns.size()) {
+    if (!extra_columns.size())
       INFO ("(Note that this will result in slower execution than if such values were not present)");
-    }
   }
 
   // Only add contrast matrix row number to image outputs if there's more than one hypothesis
@@ -248,9 +247,8 @@ void run()
   if (!get_options ("notest").size()) {
 
     const bool fwe_strong = get_options ("strong").size();
-    if (fwe_strong && num_hypotheses == 1) {
+    if (fwe_strong && num_hypotheses == 1)
       WARN("Option -strong has no effect when testing a single hypothesis only");
-    }
 
     std::shared_ptr<Stats::EnhancerBase> enhancer;
     matrix_type null_distribution, uncorrected_pvalues;

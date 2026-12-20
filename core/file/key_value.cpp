@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -73,9 +73,8 @@ namespace MR
             else {
               K = strip (sbuf.substr (0, colon));
               V = strip (sbuf.substr (colon+1));
-              if (K.empty()) {
+              if (K.empty())
                 INFO ("malformed key/value entry (\"" + sbuf + "\") in file \"" + filename + "\" - ignored");
-              }
               else
                 return true;
             }

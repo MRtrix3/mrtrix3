@@ -1,4 +1,4 @@
-/* Copyright (c) 2008-2023 the MRtrix3 contributors.
+/* Copyright (c) 2008-2026 the MRtrix3 contributors.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -111,11 +111,10 @@ void run ()
     CONSOLE (str(length_mismatch_count) + " track" + (length_mismatch_count == 1 ? " was" : "s were") + " detected with different lengths between track and scalar data");
     ++error_count;
   }
-  if (error_count > 1) {
+  if (error_count > 1)
     throw Exception ("Multiple errors detected");
-  } else if (error_count) {
+  else if (error_count)
     throw Exception ("Error detected");
-  } else {
+  else
     CONSOLE ("Track scalar file data checked OK");
-  }
 }
