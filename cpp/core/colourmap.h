@@ -65,7 +65,7 @@ enum class Choice { Gray, Hot, Cool, Jet, Inferno, Viridis, PET, Colour, RGB };
 inline size_t num() { return maps.size(); }
 
 inline size_t num_scalar() {
-  return std::count_if(maps.begin(), maps.end(), [](const Entry &map) { return map.special; });
+  return std::count_if(maps.begin(), maps.end(), [](const Entry &map) { return !map.special; });
 }
 
 inline size_t index(std::string_view name) {
