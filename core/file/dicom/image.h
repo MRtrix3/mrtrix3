@@ -17,6 +17,7 @@
 #ifndef __file_dicom_image_h__
 #define __file_dicom_image_h__
 
+#include <algorithm>
 #include <memory>
 
 #include "datatype.h"
@@ -49,6 +50,7 @@ namespace MR {
             data = bits_alloc = data_size = frame_offset = 0;
             transfer_syntax_supported = true;
             ignore_series_num = false;
+            pixel_signed = false;
             pe_axis = 3;
             pe_sign = 0;
             philips_orientation = '\0';
@@ -62,7 +64,7 @@ namespace MR {
           default_type distance, pixel_size[2], slice_thickness, slice_spacing, scale_slope, scale_intercept, bvalue;
           size_t data, bits_alloc, data_size, frame_offset;
           std::string filename, image_type;
-          bool DW_scheme_wrt_image, transfer_syntax_supported, ignore_series_num;
+          bool DW_scheme_wrt_image, transfer_syntax_supported, ignore_series_num, pixel_signed;
           size_t pe_axis;
           int pe_sign;
           char philips_orientation;
@@ -70,7 +72,7 @@ namespace MR {
           default_type pixel_bandwidth, bandwidth_per_pixel_phase_encode, echo_time, inversion_time, repetition_time, flip_angle, partial_fourier, time_after_start;
           size_t echo_train_length;
           size_t bipolar_flag, readoutmode_flag;
-          vector<uint32_t> index, slice_vector;
+          vector<uint32_t> index, slice_vector, frame_increment_pointer;
           vector<default_type> flip_angles;
 
           bool operator< (const Frame& frame) const {
@@ -95,7 +97,23 @@ namespace MR {
               return sequence < frame.sequence;
             if (instance != frame.instance)
               return instance < frame.instance;
+            // frames of the same instance that are not otherwise distinguished
+            // retain the order in which they are stored
+            if (frame_offset != frame.frame_offset)
+              return frame_offset < frame.frame_offset;
             return false;
+          }
+
+          // Whether the frames of a multi-frame instance that is not an enhanced
+          // multi-frame object hold slices (e.g. Nuclear Medicine RECON TOMO /
+          // RECON GATED TOMO), as indicated by Frame Increment Pointer (0028,0009)
+          // including Slice Vector (0054,0080); or, where Frame Increment Pointer
+          // is absent, by the presence of Number of Slices (0054,0081)
+          bool frames_are_slices () const {
+            if (frame_increment_pointer.empty())
+              return number_of_slices;
+            return std::find (frame_increment_pointer.begin(), frame_increment_pointer.end(), 0x00540080U)
+                   != frame_increment_pointer.end();
           }
 
 
@@ -130,7 +148,7 @@ namespace MR {
           static default_type get_slice_separation (const vector<Frame*>& frames, size_t nslices);
           static std::string get_DW_scheme (const vector<Frame*>& frames, const size_t nslices, const transform_type& image_transform);
           static Eigen::MatrixXd get_PE_scheme (const vector<Frame*>& frames, const size_t nslices);
-          vector<size_t> get_multislice_frame_order () const;
+          vector<size_t> get_multiframe_order () const;
 
           friend std::ostream& operator<< (std::ostream& stream, const Frame& item);
       };
@@ -152,12 +170,13 @@ namespace MR {
               series (parent),
               images_in_mosaic (0),
               is_BE (false),
-              in_frames (false) { }
+              in_frames (false),
+              per_frame_content (false) { }
 
           Series* series;
           size_t images_in_mosaic;
           std::string sequence_name, manufacturer;
-          bool is_BE, in_frames;
+          bool is_BE, in_frames, per_frame_content;
           vector<float> mosaic_slices_timing;
 
           vector<uint32_t> frame_dim;
