@@ -76,6 +76,16 @@ namespace MR
         return CONTINUE;
       }
 
+      // As iFOD1: constrain the first step of the second half of the streamline
+      //   relative to the actual first step taken from the seed point
+      void reverse_track (GeneratedTrack& tck, const Eigen::Vector3f& seed_dir) override
+      {
+        MethodBase::reverse_track (tck, seed_dir);
+        if (tck.size() > 1)
+          dir = tck[tck.size()-1] - tck[tck.size()-2];
+        dir.normalize();
+      }
+
       float get_metric (const Eigen::Vector3f&, const Eigen::Vector3f&) override { return uniform(rng); }
 
 
