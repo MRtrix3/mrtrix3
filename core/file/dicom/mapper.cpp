@@ -124,6 +124,7 @@ namespace MR {
         }
 
         default_type slice_separation = Frame::get_slice_separation (frames, dim[1]);
+        default_type slice_direction = 1.0;
 
         if (series[0]->study->name.size())
           add_line (H.keyval()["comments"], std::string ("study: " + series[0]->study->name + " [ " + series[0]->image_type + " ]"));
@@ -207,16 +208,59 @@ namespace MR {
             H.keyval()["FlipAngle"] = join (frame.flip_angles, ",");
         }
 
+        // Some DICOM objects store multiple frames consecutively within each instance,
+        // without the per-frame functional groups of enhanced multi-frame objects
+        // (e.g. all Nuclear Medicine images). Frame Increment Pointer (0028,0009)
+        // indicates what the frames are:
+        // - Where they hold slices (e.g. Nuclear Medicine RECON TOMO / RECON GATED
+        //   TOMO, indexed by Slice Vector), Number of Slices (0054,0081) gives the
+        //   number of slices per volume, and further multiples of it form volumes.
+        // - Otherwise (e.g. Nuclear Medicine TOMO projections, DYNAMIC time frames),
+        //   each frame forms a volume.
+        // Number of Slices is also present in conventional PET, where each instance
+        // holds a single frame and Number of Slices is instead the maximum number of
+        // slices in the series: there, as for any other single-frame data, slices are
+        // determined from the positions of the instances.
+        const bool multiframe = frame.number_of_frames > 1 && !image.frames.size();
+        const bool multislice_frames = multiframe && frame.frames_are_slices();
+        if (multislice_frames && dim[1] > 1)
+          throw Exception ("unsupported DICOM image \"" + H.name() + "\": multiple instances holding slices as frames "
+                           "are located at different positions");
+        vector<vector<size_t>> frame_order;
+        bool frames_in_order = true;
+        if (multiframe) {
+          for (const auto f : frames) {
+            frame_order.push_back (f->get_multiframe_order());
+            if (frame_order.back().size() != frame_order.front().size())
+              throw Exception ("inconsistent number of frames between DICOM files of image \"" + H.name() + "\"");
+            for (size_t n = 0; n < frame_order.back().size(); ++n)
+              frames_in_order &= (frame_order.back()[n] == n);
+          }
+        }
+        const size_t slices_per_instance = multislice_frames ? frame.number_of_slices : 1;
+        const size_t volumes_per_instance = multiframe ? frame_order.front().size() / slices_per_instance : 1;
+        const size_t num_slices = dim[1] * slices_per_instance;
+        const size_t num_volumes = dim[0] * dim[2] * volumes_per_instance;
+        if (multislice_frames && slice_separation < 0.0) {
+          // Spacing Between Slices (0018,0088) is negative for Nuclear Medicine
+          // reconstructions whose slices are stacked in front of the first slice
+          // (i.e. opposite to the cross product of row & column directions)
+          slice_separation = -slice_separation;
+          slice_direction = -1.0;
+        }
+
         size_t nchannels = image.samples_per_pixel;
-        if (nchannels == 1 && !image.frames.size() && transfer_syntax_supported && frame.number_of_slices == 0) {
-          // only guess number of samples per pixel if not explicitly set in
-          // DICOM and not using multi-frame:
+        if (nchannels == 1 && !image.frames.size() && transfer_syntax_supported && !multiframe) {
+          // Samples per Pixel (0028,0002) equal to 1 cannot be distinguished from its
+          // absence; for single-frame instances whose pixel data are larger than one
+          // frame, interpret the excess as interleaved channels. This is never done
+          // for multi-frame instances, whose frames are stored consecutively.
           nchannels = image.data_size / (frame.dim[0] * frame.dim[1] * (frame.bits_alloc/8));
           if (nchannels > 1)
             INFO ("data segment is larger than expected from image dimensions - interpreting as multi-channel data");
         }
 
-        H.ndim() = 3 + (dim[0]*dim[2]>1) + (nchannels>1);
+        H.ndim() = 3 + (num_volumes>1) + (nchannels>1);
 
         size_t current_axis = 0;
 
@@ -235,24 +279,21 @@ namespace MR {
         H.spacing(1) = frame.pixel_size[1];
 
         H.stride(2) = ++current_axis;
-        H.size(2) = frame.number_of_slices != 0 ? frame.number_of_slices : dim[1];
+        H.size(2) = num_slices;
         H.spacing(2) = slice_separation;
 
-        if (dim[0]*dim[2] > 1) {
+        if (num_volumes > 1) {
           H.stride(current_axis) = current_axis+1;
-          H.size(current_axis) = dim[0]*dim[2];
+          H.size(current_axis) = num_volumes;
           ++current_axis;
         }
 
+        // Pixel Representation (0028,0103) is 1 for two's complement (signed) data
         if (frame.bits_alloc == 8)
-          H.datatype() = DataType::UInt8;
-        else if (frame.bits_alloc == 16) {
-          H.datatype() = DataType::UInt16;
-          if (image.is_BE)
-            H.datatype() = DataType::UInt16 | DataType::BigEndian;
-          else
-            H.datatype() = DataType::UInt16 | DataType::LittleEndian;
-        }
+          H.datatype() = frame.pixel_signed ? DataType::Int8 : DataType::UInt8;
+        else if (frame.bits_alloc == 16)
+          H.datatype() = (frame.pixel_signed ? DataType::Int16 : DataType::UInt16)
+                         | (image.is_BE ? DataType::BigEndian : DataType::LittleEndian);
         else throw Exception ("unexpected number of allocated bits per pixel (" + str (frame.bits_alloc)
             + ") in file \"" + H.name() + "\"");
 
@@ -272,9 +313,9 @@ namespace MR {
           M(1,1) = -frame.orientation_y[1];
           M(2,1) = +frame.orientation_y[2];
 
-          M(0,2) = -frame.orientation_z[0];
-          M(1,2) = -frame.orientation_z[1];
-          M(2,2) = +frame.orientation_z[2];
+          M(0,2) = -slice_direction * frame.orientation_z[0];
+          M(1,2) = -slice_direction * frame.orientation_z[1];
+          M(2,2) = +slice_direction * frame.orientation_z[2];
 
           M(0,3) = -frame.position_vector[0];
           M(1,3) = -frame.position_vector[1];
@@ -372,6 +413,28 @@ namespace MR {
           return io_handler;
         }
 
+        // Segments of image data, in order: (index into frames, byte offset of segment
+        // in file); one per file where the data of each file are contiguous in the
+        // image, otherwise one per frame of each file: where frames need reordering,
+        // or where multi-frame files at different positions each hold multiple volumes
+        vector<std::pair<size_t,size_t>> segments;
+        if (frames_in_order && (!multiframe || dim[1] == 1)) {
+          for (size_t n = 0; n < frames.size(); ++n)
+            segments.push_back ({ n, frames[n]->data });
+        }
+        else {
+          // frames are ordered by position (dim[1]), then by volume (dim[0] & dim[2]);
+          // image data are ordered by slice, then by volume
+          const size_t frame_bytes = frame.dim[0] * frame.dim[1] * (frame.bits_alloc/8) * nchannels;
+          for (size_t k = 0; k < dim[0]*dim[2]; ++k)
+            for (size_t t = 0; t < volumes_per_instance; ++t)
+              for (size_t j = 0; j < dim[1]; ++j) {
+                const size_t n = j + dim[1]*k;
+                for (size_t s = 0; s < slices_per_instance; ++s)
+                  segments.push_back ({ n, frames[n]->data + frame_order[n][s + slices_per_instance*t] * frame_bytes });
+              }
+        }
+
         if (image.images_in_mosaic) {
 
           INFO ("DICOM image \"" + H.name() + "\" is in mosaic format");
@@ -410,14 +473,15 @@ namespace MR {
         }
         else if (inconsistent_scaling) {
 
+          const DataType stored_datatype = H.datatype();
           H.reset_intensity_scaling();
           H.datatype() = DataType::Float32;
           H.datatype().set_byte_order_native();
 
-          MR::ImageIO::VariableScaling* handler = new MR::ImageIO::VariableScaling (H);
+          MR::ImageIO::VariableScaling* handler = new MR::ImageIO::VariableScaling (H, stored_datatype);
 
-          for (size_t n = 0; n < frames.size(); ++n)
-            handler->scale_factors.push_back ({ frames[n]->scale_intercept, frames[n]->scale_slope });
+          for (const auto& segment : segments)
+            handler->scale_factors.push_back ({ frames[segment.first]->scale_intercept, frames[segment.first]->scale_slope });
 
           io_handler.reset (handler);
         }
@@ -427,8 +491,8 @@ namespace MR {
 
         }
 
-        for (size_t n = 0; n < frames.size(); ++n)
-          io_handler->files.push_back (File::Entry (frames[n]->filename, frames[n]->data));
+        for (const auto& segment : segments)
+          io_handler->files.push_back (File::Entry (frames[segment.first]->filename, segment.second));
 
         return io_handler;
       }

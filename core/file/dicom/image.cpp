@@ -28,10 +28,28 @@ namespace MR {
     namespace Dicom {
 
 
+      namespace {
+        inline bool in_per_frame_functional_groups (const Element& item)
+        {
+          for (const auto& seq : item.parents)
+            if (seq.is (0x5200U, 0x9230U))
+              return true;
+          return false;
+        }
+      }
+
+
+
       void Image::parse_item (Element& item, const std::string& dirname)
       {
         if (item.ignore_when_parsing())
           return;
+
+        // Record whether the items of any Per-Frame Functional Groups Sequence
+        // hold any content at all (beyond item delimitation; note that a sequence
+        // element is itself listed among its parents)
+        if (item.group != 0xFFFEU && !item.is (0x5200U, 0x9230U) && in_per_frame_functional_groups (item))
+          per_frame_content = true;
 
         switch (item.group) {
           case 0x0008U:
@@ -214,6 +232,18 @@ namespace MR {
               case 0x0002U:
                 samples_per_pixel = item.get_uint (0, samples_per_pixel);
                 return;
+              case 0x0008U:
+                number_of_frames = item.get_uint (0, number_of_frames);
+                return;
+              case 0x0009U:
+                // Frame Increment Pointer: list of (group,element) attribute tags
+                frame_increment_pointer.clear();
+                if (item.VR == VR_AT) {
+                  for (const uint8_t* p = item.data; p + 4 <= item.data + item.size; p += 4)
+                    frame_increment_pointer.push_back ((uint32_t (Raw::fetch_<uint16_t> (p, item.is_big_endian())) << 16)
+                                                       | Raw::fetch_<uint16_t> (p+2, item.is_big_endian()));
+                }
+                return;
               case 0x0010U:
                 dim[1] = item.get_uint (0, dim[1]);
                 return;
@@ -231,6 +261,9 @@ namespace MR {
               case 0x0100U:
                 bits_alloc = item.get_uint (0, bits_alloc);
                 return;
+              case 0x0103U:
+                pixel_signed = item.get_uint (0, pixel_signed ? 1 : 0);
+                return;
               case 0x1052U:
                 scale_intercept = item.get_float (0, scale_intercept);
                 return;
@@ -242,18 +275,10 @@ namespace MR {
           case 0x0054U:
             switch (item.element) {
               case 0x0080U:
-                {
-                  const auto slice_vector = item.get_uint();
-                  for (size_t n = 0; n < slice_vector.size(); ++n) {
-                    if (slice_vector[n] != n+1) {
-                      WARN ("non-sequential SliceVector detected in DICOM file - slices are likely to be incorrectly ordered");
-                      break;
-                    }
-                  }
-                }
+                slice_vector = item.get_uint();
                 return;
               case 0x0081U:
-                number_of_slices = item.get_uint(0, number_of_slices);
+                number_of_slices = item.get_uint (0, number_of_slices);
                 return;
             }
             return;
@@ -351,6 +376,17 @@ namespace MR {
           }
 
           calc_distance();
+
+          if (in_frames && !per_frame_content) {
+            // Some software writes a Per-Frame Functional Groups Sequence of empty
+            // items into objects that are not enhanced multi-frame objects (e.g.
+            // Nuclear Medicine images exported by PMOD); with no per-frame information,
+            // these items do not define frames, and the instance is handled as any
+            // other non-enhanced (possibly multi-frame) instance
+            DEBUG ("ignoring Per-Frame Functional Groups Sequence without content in DICOM file \"" + filename + "\"");
+            frames.clear();
+            frame_offset = 0;
+          }
 
           if (frame_offset > 0)
             frames.push_back (std::shared_ptr<Frame> (new Frame (*this)));
@@ -732,6 +768,70 @@ namespace MR {
         if (pe_scheme.col(3).sum())
           return pe_scheme;
         return pe_scheme.leftCols(3);
+      }
+
+
+
+      vector<size_t> Frame::get_multiframe_order () const
+      {
+        // For a multi-frame DICOM instance that is not an enhanced multi-frame object
+        // (its frames are stored consecutively, without per-frame functional groups;
+        // e.g. any Nuclear Medicine image), return the index of the frame to be read
+        // at each successive position along the image axes that the frames span:
+        // - Where the frames hold all slices of one or more volumes (e.g. RECON TOMO /
+        //   RECON GATED TOMO), the frame holding each slice of each volume, in order
+        //   of increasing slice index. The frames of each volume must be consecutive,
+        //   as is the case whenever Slice Vector (0054,0080) is the last (most rapidly
+        //   varying) entry of the Frame Increment Pointer (0028,0009), as the DICOM
+        //   standard requires for these image types; each Slice Vector entry is the
+        //   1-based slice index of a frame.
+        // - Otherwise (e.g. TOMO projections, DYNAMIC time frames), each frame forms
+        //   one volume, in the order in which the frames are stored.
+        assert (number_of_frames > 1);
+        const bool slices = frames_are_slices();
+        const std::string context = "DICOM file \"" + filename + "\" (Number of Frames: " + str(number_of_frames)
+                                    + (slices ? "; Number of Slices: " + str(number_of_slices) : std::string()) + ")";
+        if (slices) {
+          if (!number_of_slices)
+            throw Exception ("Number of Slices missing although Frame Increment Pointer includes Slice Vector in " + context);
+          if (number_of_frames % number_of_slices)
+            throw Exception ("number of frames is not a multiple of the number of slices in " + context);
+          if (slice_vector.size() && slice_vector.size() != number_of_frames)
+            throw Exception ("Slice Vector has " + str(slice_vector.size()) + " entries for " + str(number_of_frames)
+                             + " frames in " + context);
+        }
+
+        if (transfer_syntax_supported) {
+          const size_t frame_bytes = dim[0] * dim[1] * (bits_alloc/8) * samples_per_pixel;
+          if (data_size < number_of_frames * frame_bytes)
+            throw Exception ("pixel data (" + str(data_size) + " bytes) too small for "
+                             + str(number_of_frames) + " frames of " + str(frame_bytes) + " bytes in " + context);
+        }
+
+        vector<size_t> order (number_of_frames);
+        if (!slices) {
+          for (size_t n = 0; n < number_of_frames; ++n)
+            order[n] = n;
+          return order;
+        }
+
+        bool reordered = false;
+        for (size_t first = 0; first < number_of_frames; first += number_of_slices) {
+          vector<bool> found (number_of_slices, false);
+          for (size_t n = first; n < first + number_of_slices; ++n) {
+            const size_t slice = slice_vector.size() ? slice_vector[n] : n - first + 1;
+            if (slice < 1 || slice > number_of_slices || found[slice-1])
+              throw Exception ("unsupported arrangement of frames in " + context
+                               + ": each block of " + str(number_of_slices) + " consecutive frames"
+                               + " must hold each slice exactly once according to Slice Vector");
+            found[slice-1] = true;
+            order[first + slice - 1] = n;
+            reordered |= (n != first + slice - 1);
+          }
+        }
+        if (reordered)
+          INFO ("reordering frames of " + context + " according to Slice Vector");
+        return order;
       }
 
 

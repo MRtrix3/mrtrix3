@@ -17,6 +17,7 @@
 #ifndef __image_handler_variable_scaling_h__
 #define __image_handler_variable_scaling_h__
 
+#include "datatype.h"
 #include "types.h"
 #include "image_io/base.h"
 #include "file/mmap.h"
@@ -26,11 +27,17 @@ namespace MR
   namespace ImageIO
   {
 
+    // Loads integer data stored in segments (one per file entry) with differing
+    // intensity scaling, converting to 32-bit floating-point. The data type in
+    // which the segments are stored (8- or 16-bit integer, signed or unsigned,
+    // either byte order) is given separately, since the header must declare the
+    // floating-point type of the image as loaded.
     class VariableScaling : public Base
     { NOMEMALIGN
       public:
-        VariableScaling (const Header& header) :
-          Base (header) { }
+        VariableScaling (const Header& header, const DataType stored_datatype) :
+          Base (header),
+          stored_datatype (stored_datatype) { }
 
         VariableScaling (VariableScaling&&) noexcept = default;
         VariableScaling& operator=(VariableScaling&&) = delete;
@@ -43,6 +50,8 @@ namespace MR
         vector<ScaleFactor> scale_factors;
 
       protected:
+        const DataType stored_datatype;
+
         virtual void load (const Header&, size_t);
         virtual void unload (const Header&) { }
     };

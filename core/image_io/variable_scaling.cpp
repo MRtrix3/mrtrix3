@@ -19,12 +19,23 @@
 #include "app.h"
 #include "progressbar.h"
 #include "header.h"
+#include "raw.h"
 #include "image_io/variable_scaling.h"
 
 namespace MR
 {
   namespace ImageIO
   {
+
+    namespace {
+      template <typename ValueType>
+        void rescale (float32* to, const uint8_t* from, const size_t count, const bool is_big_endian, const float offset, const float scale)
+        {
+          for (size_t i = 0; i < count; i++)
+            to[i] = offset + scale * Raw::fetch<ValueType> (from, i, is_big_endian);
+        }
+    }
+
 
 
     void VariableScaling::load (const Header& header, size_t)
@@ -38,6 +49,15 @@ namespace MR
 
       size_t voxels_per_segment = segsize / files.size();
 
+      const size_t bytes_per_voxel = stored_datatype.bytes();
+      const bool is_big_endian = stored_datatype.is_big_endian();
+      void (*rescale_func) (float32*, const uint8_t*, const size_t, const bool, const float, const float) = nullptr;
+      switch (stored_datatype() & DataType::Type) {
+        case DataType::UInt8:  rescale_func = stored_datatype.is_signed() ? rescale<int8_t>  : rescale<uint8_t>;  break;
+        case DataType::UInt16: rescale_func = stored_datatype.is_signed() ? rescale<int16_t> : rescale<uint16_t>; break;
+        default: throw Exception ("unsupported data type for variable-scaling image \"" + header.name() + "\"");
+      }
+
       DEBUG ("loading variable-scaling DICOM image \"" + header.name() + "\"...");
       addresses.resize (1);
       addresses[0].reset (new uint8_t [segsize * sizeof(float32)]);
@@ -49,11 +69,8 @@ namespace MR
       for (size_t n = 0; n < files.size(); n++) {
         const float offset = scale_factors[n].offset;
         const float scale = scale_factors[n].scale;
-        File::MMap file (files[n], false, false, sizeof(uint16_t) * voxels_per_segment);
-        const uint16_t* from = reinterpret_cast<uint16_t*> (file.address());
-
-        for (size_t i = 0; i < voxels_per_segment; i++)
-          data[i] = offset + scale * from[i];
+        File::MMap file (files[n], false, false, bytes_per_voxel * voxels_per_segment);
+        rescale_func (data, file.address(), voxels_per_segment, is_big_endian, offset, scale);
 
         data += voxels_per_segment;
         ++progress;
