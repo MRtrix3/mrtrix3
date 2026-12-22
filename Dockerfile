@@ -6,8 +6,6 @@ FROM buildpack-deps:bookworm AS base-builder
 
 FROM base-builder AS mrtrix3-builder
 
-# Git commitish from which to build MRtrix3.
-ARG MRTRIX3_GIT_COMMITISH="master"
 # Command-line arguments for `./configure`
 ARG MRTRIX3_CONFIGURE_FLAGS=""
 # Command-line arguments for `./build`
@@ -27,13 +25,37 @@ RUN apt-get -qq update \
         zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Clone, build, and install MRtrix3.
+# Build and install MRtrix3 from the source code in the build context,
+#   i.e. the MRtrix3 source tree from which "docker build" is invoked;
+#   to build a particular version, check out that version prior to "docker build".
+# Content excluded from the build context is listed in ".dockerignore";
+#   this includes version control metadata,
+#   so the version reported by MRtrix3 commands within the image is
+#   the contents of MRTRIX_BASE_VERSION in core/version.h,
+#   which is updated to the name of the forthcoming tag prior to its creation.
+# "./build clean" removes any executables compiled outside of the image.
+# The testing commands are also compiled and retained (testing/bin/),
+#   so that the test suite can be executed against the image
+#   without compiling anything:
+#   see MRTRIX_TESTING_BINDIR in run_tests, and .github/workflows/release_checks.yml.
+# TODO Once the CMake build system on the "dev" branch is adopted:
+#   - "./configure" & "./build" are replaced by "cmake -B ..." & "cmake --build ...",
+#     with the number of jobs provided explicitly to "cmake --build -j";
+#   - the base version is instead set in the top-level CMakeLists.txt "project(... VERSION ...)",
+#     and cmake/FindVersion.cmake falls back to it in the absence of ".git";
+#   - .dockerignore must additionally exclude any CMake build directories in the source tree;
+#   - the testing commands are built by -DMRTRIX_BUILD_TESTS=ON (testing/tools/),
+#     and test execution is via ctest rather than run_tests.
 ARG MAKE_JOBS
 WORKDIR /opt/mrtrix3
-RUN git clone -b $MRTRIX3_GIT_COMMITISH --depth 1 https://github.com/MRtrix3/mrtrix3.git . \
-    && python3 ./configure $MRTRIX3_CONFIGURE_FLAGS \
+COPY . .
+RUN python3 ./configure $MRTRIX3_CONFIGURE_FLAGS \
+    && python3 ./build clean \
     && NUMBER_OF_PROCESSORS=$MAKE_JOBS python3 ./build $MRTRIX3_BUILD_FLAGS \
-    && rm -rf tmp
+    && cd testing \
+    && NUMBER_OF_PROCESSORS=$MAKE_JOBS python3 ../build $MRTRIX3_BUILD_FLAGS \
+    && cd .. \
+    && rm -rf tmp testing/tmp
 
 # Download minified ART ACPCdetect (V2.0).
 FROM base-builder AS acpcdetect-installer

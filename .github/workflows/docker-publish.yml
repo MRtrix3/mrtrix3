@@ -1,0 +1,199 @@
+name: Docker publication
+
+# Builds the Docker image from a release tag, and publishes it to DockerHub (mrtrix3/mrtrix3)
+#   with image tags "<release tag>" and, where appropriate, "latest".
+#
+# Triggered by the push of a release tag of the form X.Y.Z.
+#   The tag must be pushed by a person (or with a token other than GITHUB_TOKEN):
+#   a tag pushed using the GITHUB_TOKEN of another workflow does not trigger workflows.
+# May also be dispatched manually to (re-)publish an existing release tag;
+#   the workflow file is then that of the branch selected for dispatch,
+#   but the image is built from the tag.
+#
+# The image is rebuilt from the tag rather than reusing that built by release_checks.yml:
+#   merging a pull request creates a new commit,
+#   so the image built for the pull request was not built from the tagged commit.
+#   The extensive tests are run by release_checks.yml prior to tagging;
+#   here only a smoke test precedes publication.
+#
+# Image tag "latest" is moved only if the release tag is reachable from master
+#   and is the highest release version,
+#   such that a patch release of an earlier version does not displace it.
+# Only linux/amd64 is built, as the bundled third-party binaries (FSL, ANTs) are x86-64 only.
+#
+# Required repository configuration:
+#   GitHub Environment "dockerhub", optionally with required reviewers and restricted to tags matching "*.*.*";
+#   in that environment, secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN,
+#   the latter a DockerHub access token with read & write access to mrtrix3/mrtrix3 only.
+#
+# TODO Once the CMake build system on the "dev" branch is adopted:
+#   - The base version is instead defined in the top-level CMakeLists.txt, "project(mrtrix3 ... VERSION x.y.z)";
+#     job "prepare" must read it from there.
+#   - Releases may then be tagged from dev / its successor rather than master;
+#     the branch used in determining whether to move "latest" must be updated accordingly.
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (X.Y.Z) to publish'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  DOCKERHUB_REPOSITORY: mrtrix3/mrtrix3
+
+jobs:
+
+  prepare:
+    name: Verify release tag
+    # Never publish from a fork
+    if: github.repository == 'MRtrix3/mrtrix3'
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+      sha: ${{ steps.verify.outputs.sha }}
+      latest: ${{ steps.verify.outputs.latest }}
+    steps:
+      # Full history and all branches & tags,
+      # to determine whether the tag is reachable from master and is the highest release version
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          fetch-depth: 0
+
+      - name: Verify tag
+        id: verify
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::\"$TAG\" is not a release tag of the form X.Y.Z"
+            exit 1
+          fi
+          sha="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          if [ "$sha" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::Checked-out commit is not that of tag \"$TAG\""
+            exit 1
+          fi
+          # The image is built without version control metadata,
+          # so its commands report the version in core/version.h (see Dockerfile)
+          version="$(sed -n -E 's/^#define MRTRIX_BASE_VERSION "([^"]+)".*$/\1/p' core/version.h)"
+          if [ "$version" != "$TAG" ]; then
+            echo "::error file=core/version.h::MRTRIX_BASE_VERSION (\"$version\") does not match tag \"$TAG\""
+            exit 1
+          fi
+          highest="$(git tag --list | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          latest=false
+          if git merge-base --is-ancestor "$sha" origin/master && [ "$highest" = "$TAG" ]; then
+            latest=true
+          fi
+          echo "Tag $TAG at $sha; highest release tag: $highest; move \"latest\": $latest"
+          {
+            echo "tag=$TAG"
+            echo "sha=$sha"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Build, test & publish
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: dockerhub
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      TEST_IMAGE: mrtrix3:publish-test
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.DOCKERHUB_REPOSITORY }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ needs.prepare.outputs.tag }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.latest == 'true' }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
+
+      # "context: ." is necessary for the build to use the checked-out source tree.
+      # MAKE_JOBS: (16GB RAM - 4GB) / 2.5GB per compilation process, rounded down
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.TEST_IMAGE }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: MAKE_JOBS=4
+          cache-from: type=gha,scope=docker-publish
+          cache-to: type=gha,mode=max,scope=docker-publish
+
+      - name: Smoke test
+        run: |
+          for cmd in mrinfo dwi2response; do
+            output="$(docker run --rm "$TEST_IMAGE" "$cmd" -version)"
+            echo "$output"
+            if [ "$(echo "$output" | head -n 1)" != "== $cmd $TAG ==" ]; then
+              echo "::error::Command \"$cmd\" within Docker image does not report version \"$TAG\""
+              exit 1
+            fi
+          done
+          # Third-party software on which MRtrix3 Python commands depend
+          docker run --rm "$TEST_IMAGE" bash -c 'set -e
+            { command -v eddy_cpu || command -v eddy_openmp || command -v eddy; }
+            for exe in bet fast topup applytopup N4BiasFieldCorrection acpcdetect; do command -v "$exe"; done
+            test -f "$FREESURFER_HOME/FreeSurferColorLUT.txt"'
+
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Identical inputs to the preceding build: all layers are taken from the builder's cache
+      - name: Push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: MAKE_JOBS=4
+          cache-from: type=gha,scope=docker-publish
+
+      - name: Summary
+        run: |
+          {
+            echo "### Published to DockerHub"
+            echo
+            echo '${{ steps.meta.outputs.tags }}' | sed 's/^/- `/; s/$/`/'
+            echo
+            echo "From tag \`$TAG\` (${{ needs.prepare.outputs.sha }})"
+          } >> "$GITHUB_STEP_SUMMARY"

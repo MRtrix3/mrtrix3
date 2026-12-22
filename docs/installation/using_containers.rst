@@ -58,6 +58,13 @@ above, the following instruction can be run from a location in which the
 
     docker build --tag mrtrix3 .
 
+The image is built from the source code in that location, including any
+local modifications. To build the image for a specific version of
+*MRtrix3*, first check out the corresponding tag (e.g.
+``git checkout 3.0.8``). Commands within the image report the version
+of *MRtrix3* from which they were built, but not any subsequent commits
+or local modifications.
+
 Set ``DOCKER_BUILDKIT=1`` to build parts of the Docker image in parallel,
 which can speed up build time.
 Use ``--build-arg MAKE_JOBS=4`` to build *MRtrix3* with 4 processors
@@ -74,6 +81,11 @@ The following instruction can be run from the location in which the
 *MRtrix3* source code has been cloned::
 
     singularity build MRtrix3.sif Singularity
+
+As for Docker, the container is built from the source code in that
+location; to build the container for a specific version of *MRtrix3*,
+first check out the corresponding tag. Building from this definition
+file typically requires root privileges (e.g. ``sudo``).
 
 Build container from DockerHub
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

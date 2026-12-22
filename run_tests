@@ -22,6 +22,18 @@
 # need to ensure the same commit/tag is checked out on this repo for the
 # results to be valid.
 
+# The testing commands (testing_diff_image etc.) are ordinarily compiled by this
+# script, which requires a configured and compiled MRtrix3 source tree. When
+# testing an installation in which those commands have already been compiled
+# against the same build (e.g. a container image: see Dockerfile and
+# Singularity), set the MRTRIX_TESTING_BINDIR environment variable to their
+# location; they will then be used as-is, and nothing will be compiled.
+# TODO Once the CMake build system on the "dev" branch is adopted, this script
+#   is replaced by ctest, which runs commands from the build tree in which the
+#   tests were configured; testing of a container image will then instead
+#   require the image to retain that build tree (or an equivalent mechanism for
+#   pointing ctest at pre-built executables), rather than MRTRIX_TESTING_BINDIR.
+
 
 if test "$#" -ne 1; then
   echo "Script must be provided with single input argument: \"binaries\", \"scripts\", \"units\", or the name of a specific test to be run."
@@ -121,27 +133,44 @@ if [ ! -z $testsdir ]; then
 EOD
 fi
 
-echo -n "building testing commands... "
-cat >> $LOGFILE <<EOD
+if [[ -n "$MRTRIX_TESTING_BINDIR" ]]; then
+  echo -n "using pre-built testing commands in \"$MRTRIX_TESTING_BINDIR\"... "
+  cat >> $LOGFILE <<EOD
+
+-------------------------------------------
+
+## using pre-built testing commands in: $MRTRIX_TESTING_BINDIR
+
+EOD
+  if [[ ! -x "$MRTRIX_TESTING_BINDIR/testing_diff_image" ]]; then
+    echo "ERROR! (testing_diff_image not found)"
+    exit 1
+  fi
+  echo OK
+else
+  MRTRIX_TESTING_BINDIR="$(pwd)/testing/bin"
+  echo -n "building testing commands... "
+  cat >> $LOGFILE <<EOD
 
 -------------------------------------------
 
 ## building test commands...
 
 EOD
-(
-  cd testing
-  if [ -z "$PYTHON" ]; then
-    ../build
+  (
+    cd testing
+    if [ -z "$PYTHON" ]; then
+      ../build
+    else
+      $PYTHON ../build
+    fi
+  ) >> $LOGFILE 2>&1
+  if [ $? != 0 ]; then
+    echo ERROR!
+    exit 1
   else
-    $PYTHON ../build
+    echo OK
   fi
-) >> $LOGFILE 2>&1
-if [ $? != 0 ]; then
-  echo ERROR!
-  exit 1
-else
-  echo OK
 fi
 
 
@@ -188,7 +217,7 @@ EOD
     [[ -n "$cmd" ]] || continue
     echo -n '# command: '$cmd >> $LOGFILE
     (
-      export PATH="$(pwd)/testing/bin:${MRTRIX_BINDIR}:$PATH";
+      export PATH="${MRTRIX_TESTING_BINDIR}:${MRTRIX_BINDIR}:$PATH";
       cd $datadir
       eval $cmd
     ) > .__tmp.log 2>&1
