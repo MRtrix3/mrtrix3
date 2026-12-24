@@ -46,6 +46,16 @@ namespace MR
           set_step_and_angle (rk4 ? Defaults::stepsize_voxels_rk4 : Defaults::stepsize_voxels_firstorder,
                               Defaults::angle_ifod1,
                               rk4);
+          // As for iFOD1: max_angle_1o defines the cone from which each direction is drawn,
+          //   so with RK4 it must retain the maximum angle rather than being cleared;
+          //   otherwise each RK4 evaluation draws a direction from the whole sphere,
+          //   and the curvature check of the RK4 step rejects almost every streamline
+          if (rk4) {
+            max_angle_1o = max_angle_ho;
+            cos_max_angle_1o = std::cos (max_angle_1o);
+            max_angle_ho = Math::pi_2;
+            cos_max_angle_ho = 0.0;
+          }
           set_num_points();
           set_cutoff (0.0f);
           sin_max_angle_1o = std::sin (max_angle_1o);
