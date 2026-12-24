@@ -3,6 +3,9 @@ OSVersion: focal
 MirrorURL: http://us.archive.ubuntu.com/ubuntu/
 Include: apt
 
+%files
+    . /opt/mrtrix3
+
 %environment
 
 # ACPCdetect
@@ -42,7 +45,7 @@ Include: apt
     apt-get update && apt-get install -y --no-install-recommends dbus dc less libfftw3-bin liblapack3 libpng16-16 libqt5network5 libqt5widgets5 libtiff5 python3 python3-distutils zlib1g
 
 # Build requirements
-    apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl git libeigen3-dev libfftw3-dev libgl1-mesa-dev libpng-dev libqt5opengl5-dev libqt5svg5-dev libtiff5-dev qt5-qmake qtbase5-dev-tools wget zlib1g-dev
+    apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl libeigen3-dev libfftw3-dev libgl1-mesa-dev libpng-dev libqt5opengl5-dev libqt5svg5-dev libtiff5-dev qt5-qmake qtbase5-dev-tools wget zlib1g-dev
 
 # Neuroimaging software / data dependencies
     # Download minified ART ACPCdetect (V2.0).
@@ -58,11 +61,41 @@ Include: apt
     ln -s /usr/bin/python3 /usr/bin/python
 
 # MRtrix3 setup
-    git clone -b master --depth 1 https://github.com/MRtrix3/mrtrix3.git /opt/mrtrix3
-    cd /opt/mrtrix3 && ./configure && ./build -persistent -nopaginate && rm -rf testing/ tmp/ && cd ../../
+# MRtrix3 is built from the source code in the directory from which "apptainer build" is invoked,
+#   which must be the root of the MRtrix3 source tree in which this file resides:
+#   to build a particular version, check out that version prior to "apptainer build".
+# All content of that directory is copied into /opt/mrtrix3 by %files;
+#   build products, version control metadata and test data are erased here
+#   (see also .dockerignore, for which there is no Apptainer equivalent).
+# In the absence of version control metadata,
+#   the version reported by MRtrix3 commands within the image is
+#   the contents of MRTRIX_BASE_VERSION in core/version.h,
+#   which is updated to the name of the forthcoming tag prior to its creation.
+# "./build clean" removes any executables compiled outside of the image.
+# The commands used by the test suite to evaluate outputs are not compiled here;
+#   for continuous integration they are added in a derived image
+#   (see testing/apptainer_testing.def, and .github/workflows/release_checks.yml).
+# TODO Once the CMake build system on the "dev" branch is adopted:
+#   - "./configure" & "./build" are replaced by "cmake -B ..." & "cmake --build ...";
+#   - the base version is instead set in the top-level CMakeLists.txt "project(... VERSION ...)",
+#     and cmake/FindVersion.cmake falls back to it in the absence of ".git";
+#   - any CMake build directories copied from the source tree must additionally be erased;
+#   - the testing commands are built by -DMRTRIX_BUILD_TESTS=ON (testing/tools/),
+#     and test execution is via ctest rather than run_tests
+#     (see the TODO in testing/apptainer_testing.def).
+    cd /opt/mrtrix3 \
+      && rm -rf .git .github .claude .idea .vscode config configure.log build.* tmp release dev debug assert lib/libmrtrix* *.sif \
+        core/version.cpp src/exec_version.cpp src/project_version.h lib/mrtrix3/_version.py \
+        testing/bin testing/tmp testing/build.* testing/binaries/data testing/scripts/data testing/scripts/tmp \
+      && find . \( -name '*.o' -o -name '*.so' -o -name '*_moc.cpp' -o -name '*.pyc' -o -name '__pycache__' \) -prune -exec rm -rf {} + \
+      && ./configure \
+      && ./build clean \
+      && ./build -persistent -nopaginate \
+      && rm -rf tmp/ \
+      && cd /
 
 # apt cleanup to recover as much space as possible
-    apt-get remove -y build-essential ca-certificates curl git libeigen3-dev libfftw3-dev libgl1-mesa-dev libpng-dev libqt5opengl5-dev libqt5svg5-dev libtiff5-dev qt5-qmake qtbase5-dev-tools wget zlib1g-dev && apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/*
+    apt-get remove -y build-essential ca-certificates curl libeigen3-dev libfftw3-dev libgl1-mesa-dev libpng-dev libqt5opengl5-dev libqt5svg5-dev libtiff5-dev qt5-qmake qtbase5-dev-tools wget zlib1g-dev && apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Configure DBus to facilitate mrview execution
     dbus-uuidgen

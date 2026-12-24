@@ -1,0 +1,55 @@
+# Content of the source tree that must not be sent to "docker build":
+# the image is built from the source code in the build context (see Dockerfile),
+# and must not inherit any build products or configuration from the host,
+# nor version control metadata
+# (the version embedded in the image is that in core/version.h; see Dockerfile).
+# Compiled executables in bin/ cannot be distinguished here from the Python commands
+# that are also stored there; these are removed in the Dockerfile via "./build clean".
+
+# Version control and CI metadata
+.git
+.github
+
+# Developer tool configuration
+.claude
+.idea
+.vscode
+
+# Build configuration and products
+config
+configure.log
+build.*
+tmp
+release
+dev
+debug
+assert
+lib/libmrtrix*
+**/*.o
+**/*.so
+**/*.dylib
+**/*.dll
+**/*_moc.cpp
+**/__pycache__
+**/*.pyc
+core/version.cpp
+src/exec_version.cpp
+src/project_version.h
+lib/mrtrix3/_version.py
+
+# Testing products and data
+testing/bin
+testing/tmp
+testing/build.*
+testing/src/project_version.*
+testing/binaries/data
+testing/scripts/data
+testing/scripts/tmp
+testing_*.log
+.__tmp.log
+
+# Documentation build products
+docs/_build
+
+# Container images built from this source tree
+*.sif

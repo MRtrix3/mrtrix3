@@ -1,0 +1,323 @@
+name: Release checks
+
+# Comprehensive checks of a candidate for a tagged release of the master branch:
+#   - the base version in core/version.h has been updated to the name of the forthcoming tag,
+#     which may be a release (X.Y.Z) or a pre-release (X.Y.Z-<prerelease>, e.g. 3.1.0-rc.1)
+#     as per Semantic Versioning (see .github/scripts/semver.py);
+#   - the Docker image (Dockerfile) builds,
+#     and the full suite of Python command tests ("./run_tests scripts") passes within it;
+#   - the Apptainer image (Singularity) builds,
+#     and the full suite of Python command tests passes within it.
+# These are too expensive to run on every pull request.
+# They run only on a pull request to master that carries the label "release-candidate":
+#   when that label is added, and for every subsequent push to that pull request;
+#   and on manual dispatch, for any branch.
+# For any other pull request, and in the merge queue,
+#   every job is skipped,
+#   which GitHub reports as success.
+# Job "release-checks" reports the outcome of all other jobs;
+#   it is this check that may be made a required status check for master.
+#   That requires that this workflow is never filtered out (no "paths:" / "branches-ignore:"),
+#   and that it is triggered by "merge_group",
+#   as otherwise a required check remains "Pending" and blocks merging.
+#
+# The images distributed to users contain neither the commands used by the tests to evaluate outputs
+#   nor the test data.
+# For each container platform, the image as distributed is built and checked,
+#   and a second image is derived from it that adds only the compiled testing commands:
+#   Docker target "testing" (Dockerfile); Apptainer testing/apptainer_testing.def.
+# Tests are executed within that derived image,
+#   using the test definitions and test data of the checked-out source tree
+#   (which is that from which the images were built),
+#   and the testing commands within the image (see MRTRIX_TESTING_BINDIR in run_tests).
+#
+# TODO Once the CMake build system on the "dev" branch is adopted:
+#   - The base version is instead defined in the top-level CMakeLists.txt, "project(mrtrix3 ... VERSION x.y.z)";
+#     job "version" must read it from there.
+#     CMake project versions are numeric only:
+#     a pre-release identifier would require an additional variable from which MRTRIX_BASE_VERSION is composed,
+#     both for the version reported by commands and for comparison against the git tag (cmake/FindVersion.cmake).
+#   - "./run_tests scripts" is replaced by "ctest -L script";
+#     the test data are then obtained by CMake (testing/CMakeLists.txt) rather than as git submodules,
+#     and ctest runs executables from the build tree in which the tests were configured
+#     (cmake/BashTests.cmake: PATH composed of <build>/bin and <build>/testing/tools).
+#     The images must therefore either retain that build tree (including CTestTestfile.cmake),
+#     with ctest executed within the container against the bind-mounted test data
+#     (MRTRIX_SCRIPTS_DATA_DIR),
+#     or the test definitions must provide a means to substitute the image's executables.
+#   - The script tests on dev are far more numerous (one ctest test per line of the current test files);
+#     ctest may run them with "--parallel", but they are serialised per working directory
+#     (cmake/BashTests.cmake: RESOURCE_LOCK), so total runtime must be re-evaluated against job timeouts.
+
+on:
+  pull_request:
+    # "labeled" is not among the default activity types
+    types: [opened, synchronize, reopened, labeled]
+    branches: [master]
+  merge_group:
+    types: [checks_requested]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a labelled pull request cancels the run for its previous commit;
+# the addition of any other label must not cancel a run in progress,
+# so such events are given a unique group.
+concurrency:
+  group: >-
+    release-checks-${{ github.event.pull_request.number || github.ref }}-${{
+    (github.event.action == 'labeled' && github.event.label.name != 'release-candidate') && github.run_id || 'checks' }}
+  cancel-in-progress: true
+
+jobs:
+
+  version:
+    name: Version
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'release-candidate') ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'release-candidate'))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Full history and all tags, to determine which tags precede the candidate
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Read base version
+        id: version
+        run: |
+          version="$(sed -n -E 's/^#define MRTRIX_BASE_VERSION "([^"]+)".*$/\1/p' core/version.h)"
+          if ! kind="$(python3 .github/scripts/semver.py check "$version")"; then
+            echo "::error file=core/version.h::MRTRIX_BASE_VERSION (\"$version\") is not of the form X.Y.Z or X.Y.Z-<prerelease>"
+            exit 1
+          fi
+          echo "Base version in core/version.h: $version ($kind)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A release candidate must carry the version of the tag that is yet to be created;
+      # this is also the version that is reported by commands in the container images,
+      # since these are built without version control metadata (see Dockerfile).
+      # The version must exceed, in Semantic Versioning precedence,
+      #   every release or pre-release tag in the history of the candidate
+      #   (the merge of the pull request into master);
+      #   tags elsewhere, e.g. pre-releases of a forthcoming minor version on another branch,
+      #   do not preclude a patch release of master.
+      - name: Check that base version is that of a new release
+        if: github.event_name == 'pull_request'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error file=core/version.h::Tag \"$VERSION\" already exists; update MRTRIX_BASE_VERSION to the name of the forthcoming tag"
+            exit 1
+          fi
+          previous="$(git tag --merged HEAD | python3 .github/scripts/semver.py sort | tail -n 1)"
+          echo "Most recent release / pre-release tag in history: ${previous:-(none)}"
+          if [ -n "$previous" ] && [ "$(printf '%s\n%s\n' "$previous" "$VERSION" | python3 .github/scripts/semver.py sort | tail -n 1)" != "$VERSION" ]; then
+            echo "::error file=core/version.h::Base version \"$VERSION\" does not exceed preceding tag \"$previous\""
+            exit 1
+          fi
+          echo "Base version $VERSION is that of a new release"
+
+  docker:
+    name: Docker image & script tests
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      IMAGE: mrtrix3:release-checks
+      TESTING_IMAGE: mrtrix3:release-checks-testing
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # The image, which includes FSL and ANTs, is several GB;
+      # the build cache and the image loaded into the Docker daemon each occupy that space
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@v7
+
+      # Only the script test data are required;
+      # these are excluded from the Docker build context (.dockerignore)
+      - name: Fetch script test data
+        run: git submodule update --init testing/scripts/data
+
+      - uses: docker/setup-buildx-action@v4
+
+      # "context: ." is necessary for the build to use the checked-out source tree;
+      # the default Git context would exclude submodules and any local modification.
+      # MAKE_JOBS: (16GB RAM - 4GB) / 2.5GB per compilation process, rounded down
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: final
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          build-args: MAKE_JOBS=4
+          cache-from: type=gha,scope=release-checks-docker
+          cache-to: type=gha,mode=max,scope=release-checks-docker
+
+      - name: Smoke test
+        run: |
+          docker image ls "$IMAGE"
+          for cmd in mrinfo dwi2response; do
+            output="$(docker run --rm "$IMAGE" "$cmd" -version)"
+            echo "$output"
+            if [ "$(echo "$output" | head -n 1)" != "== $cmd $VERSION ==" ]; then
+              echo "::error::Command \"$cmd\" within Docker image does not report version \"$VERSION\""
+              exit 1
+            fi
+          done
+          if docker run --rm "$IMAGE" test -e /opt/mrtrix3/testing/bin; then
+            echo "::error::Docker image contains testing commands (/opt/mrtrix3/testing/bin)"
+            exit 1
+          fi
+
+      # Shares all stages of the preceding build, other than compilation of the testing commands
+      - name: Build testing image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: testing
+          load: true
+          push: false
+          tags: ${{ env.TESTING_IMAGE }}
+          build-args: MAKE_JOBS=4
+          cache-from: type=gha,scope=release-checks-docker
+          cache-to: type=gha,mode=max,scope=release-checks-docker
+
+      # Executed as root within the container, writing to the bind-mounted checkout
+      - name: Script tests
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/src" \
+            --workdir /src \
+            --env MRTRIX_BINDIR=/opt/mrtrix3/bin \
+            --env MRTRIX_TESTING_BINDIR=/opt/mrtrix3/testing/bin \
+            "$TESTING_IMAGE" \
+            ./run_tests scripts
+
+      - name: Upload test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: testing_scripts-docker
+          path: testing_scripts.log
+          if-no-files-found: ignore
+
+  apptainer:
+    name: Apptainer image & script tests
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      IMAGE: mrtrix3.sif
+      TESTING_IMAGE: mrtrix3_testing.sif
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@v7
+
+      - name: Fetch script test data
+        run: git submodule update --init testing/scripts/data
+
+      - uses: eWaterCycle/setup-apptainer@v3
+
+      # "Bootstrap: debootstrap" requires debootstrap on the host, and root privileges
+      - name: Install debootstrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap
+
+      # The Singularity definition file copies the directory from which the build is invoked
+      # (here the checked-out source tree) into the image;
+      # the number of concurrent compilation processes is the number of CPUs (4)
+      - name: Build image
+        run: |
+          sudo apptainer build "$IMAGE" Singularity
+          sudo chown "$(id -u):$(id -g)" "$IMAGE"
+          ls -lh "$IMAGE"
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor,
+      # which can prevent unprivileged execution of the container
+      - name: Permit unprivileged user namespaces
+        run: |
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Smoke test
+        run: |
+          for cmd in mrinfo dwi2response; do
+            output="$(apptainer exec "$IMAGE" "$cmd" -version)"
+            echo "$output"
+            if [ "$(echo "$output" | head -n 1)" != "== $cmd $VERSION ==" ]; then
+              echo "::error::Command \"$cmd\" within Apptainer image does not report version \"$VERSION\""
+              exit 1
+            fi
+          done
+          if apptainer exec "$IMAGE" test -e /opt/mrtrix3/testing/bin; then
+            echo "::error::Apptainer image contains testing commands (/opt/mrtrix3/testing/bin)"
+            exit 1
+          fi
+
+      # Derives from the image above, recompiling the MRtrix3 library in a discarded build stage;
+      # see testing/apptainer_testing.def
+      - name: Build testing image
+        run: |
+          sudo apptainer build --build-arg "RUNTIME_IMAGE=$PWD/$IMAGE" "$TESTING_IMAGE" testing/apptainer_testing.def
+          sudo chown "$(id -u):$(id -g)" "$TESTING_IMAGE"
+          ls -lh "$TESTING_IMAGE"
+
+      # The image is read-only;
+      # the current working directory (the checked-out source tree) is bound into the container by default,
+      # and receives the test outputs
+      - name: Script tests
+        run: |
+          apptainer exec \
+            --env MRTRIX_BINDIR=/opt/mrtrix3/bin,MRTRIX_TESTING_BINDIR=/opt/mrtrix3/testing/bin \
+            "$TESTING_IMAGE" \
+            ./run_tests scripts
+
+      - name: Upload test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: testing_scripts-apptainer
+          path: testing_scripts.log
+          if-no-files-found: ignore
+
+  release-checks:
+    name: Release checks
+    needs: [version, docker, apptainer]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report outcome
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' >/dev/null; then
+            echo "::error::One or more release checks failed"
+            exit 1
+          fi
+          if echo "$RESULTS" | jq -e 'all(.[]; .result == "skipped")' >/dev/null; then
+            echo "Release checks not requested (pull request does not carry label \"release-candidate\")"
+          fi

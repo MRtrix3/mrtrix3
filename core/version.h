@@ -9,7 +9,7 @@
 //   git tag -s 3.3.0
 //   git push --follow-tags
 
-#define MRTRIX_BASE_VERSION "3.0.8"
+#define MRTRIX_BASE_VERSION "3.0.9-rc.1"
 
 #endif
 
