@@ -20,6 +20,7 @@
 #include "algo/copy.h"
 #include "algo/threaded_copy.h"
 #include "filter/base.h"
+#include "filter/smooth_weighted.h"
 #include "image.h"
 #include "memory.h"
 
@@ -28,6 +29,9 @@ namespace MR::Filter {
 @{ */
 
 /*! Smooth images using a Gaussian kernel.
+ * Non-finite samples are excluded from the full spatial kernel. With no
+ * finite samples in support, the output is NaN unless forced to zero.
+ * Each volume is smoothed independently.
  *
  * Typical usage:
  * \code
@@ -44,8 +48,7 @@ class Smooth : public Base {
 
 public:
   template <class HeaderType>
-  Smooth(const HeaderType &in)
-      : Base(in), extent(3, 0), stdev(3, 0.0), stride_order(Stride::order(in)), zero_boundary(false) {
+  Smooth(const HeaderType &in) : Base(in), extent(3, 0), stdev(3, 0.0), stride_order(Stride::order(in)) {
     for (int i = 0; i < 3; i++)
       stdev[i] = in.spacing(i);
     datatype() = DataType::Float32;
@@ -102,8 +105,49 @@ public:
   //! Smooth the input image. Both input and output images can be the same image
   template <class InputImageType, class OutputImageType, typename ValueType = float>
   void operator()(InputImageType &input, OutputImageType &output) {
-    std::shared_ptr<Image<ValueType>> in(std::make_shared<Image<ValueType>>(Image<ValueType>::scratch(input)));
-    threaded_copy(input, *in);
+    dispatch<ValueType>(
+        input, output, [&](auto &in, auto &out, size_t dims) { smooth_copy<ValueType>(in, out, dims); });
+  }
+
+  //! Smooth the image in place
+  template <class ImageType> void operator()(ImageType &in_and_output) {
+    dispatch<typename ImageType::value_type>(
+        in_and_output, in_and_output, [&](auto &in, auto &, size_t dims) { smooth_in_place(in, dims); });
+  }
+
+private:
+  template <class T, class Input, class Output, class Finite>
+  void dispatch(Input &input, Output &output, Finite finite) {
+    const size_t dims = input.ndim();
+    bool active = false;
+    for (size_t d = 0; d < 3; ++d)
+      active |= stdev[d] > 0 && extent[d] != 1;
+    if (!active || detail::all_finite(input, dims)) {
+      finite(input, output, dims);
+      return;
+    }
+    detail::WeightedSmooth weighted(input, stdev, extent, zero_boundary);
+    if (dims == 3) {
+      weighted.run<T>(input, output);
+      return;
+    }
+    // Keep the old arithmetic on finite frames of mixed 4D inputs.
+    auto in = input;
+    auto out = output;
+    for (auto frame = Loop(3, dims)(in, out); frame; ++frame) {
+      if (detail::all_finite(in, 3))
+        finite(in, out, 3);
+      else
+        weighted.run<T>(in, out);
+    }
+  }
+
+  template <class ValueType, class InputImageType, class OutputImageType>
+  void smooth_copy(InputImageType &input, OutputImageType &output, size_t dims) {
+    Header header(input);
+    header.ndim() = dims;
+    std::shared_ptr<Image<ValueType>> in(std::make_shared<Image<ValueType>>(Image<ValueType>::scratch(header)));
+
     std::shared_ptr<Image<ValueType>> out;
 
     std::unique_ptr<ProgressBar> progress;
@@ -115,22 +159,38 @@ public:
       progress.reset(new ProgressBar(message, axes_to_smooth + 1));
     }
 
-    for (size_t dim = 0; dim < 3; dim++) {
+    threaded_copy(input, *in, 0, dims);
+    if (progress)
+      ++(*progress);
+
+    size_t end = 3;
+    while (end && !(stdev[end - 1] > 0))
+      --end;
+    for (size_t dim = 0; dim < end; dim++) {
       if (stdev[dim] > 0) {
-        DEBUG("creating scratch image for smoothing image along dimension " + str(dim));
-        out = std::make_shared<Image<ValueType>>(Image<ValueType>::scratch(input));
         Adapter::Gaussian1D<Image<ValueType>> gaussian(*in, stdev[dim], dim, extent[dim], zero_boundary);
-        threaded_copy(gaussian, *out, 0, input.ndim(), 2);
+        // The source is already private, even when input and output alias.
+        // Avoid a final scratch image and copy when no conversion is needed.
+        if constexpr (std::is_same_v<OutputImageType, Image<ValueType>>) {
+          if (dim + 1 == end && output.is_direct_io()) {
+            threaded_copy(gaussian, output, 0, dims, 2);
+            if (progress)
+              ++(*progress);
+            return;
+          }
+        }
+        DEBUG("creating scratch image for smoothing image along dimension " + str(dim));
+        out = std::make_shared<Image<ValueType>>(Image<ValueType>::scratch(header));
+        threaded_copy(gaussian, *out, 0, dims, 2);
         in = out;
         if (progress)
           ++(*progress);
       }
     }
-    threaded_copy(*in, output);
+    threaded_copy(*in, output, 0, dims);
   }
 
-  //! Smooth the image in place
-  template <class ImageType> void operator()(ImageType &in_and_output) {
+  template <class ImageType> void smooth_in_place(ImageType &in_and_output, size_t dims) {
     std::unique_ptr<ProgressBar> progress;
     if (!message.empty()) {
       size_t axes_to_smooth = 0;
@@ -142,10 +202,10 @@ public:
 
     for (size_t dim = 0; dim < 3; dim++) {
       if (stdev[dim] > 0) {
-        std::vector<size_t> axes(in_and_output.ndim(), dim);
+        std::vector<size_t> axes(dims, dim);
         size_t axdim = 1;
-        for (size_t i = 0; i < in_and_output.ndim(); ++i) {
-          if (stride_order[i] == dim)
+        for (size_t i = 0; i < stride_order.size(); ++i) {
+          if (stride_order[i] == dim || stride_order[i] >= dims)
             continue;
           axes[axdim++] = stride_order[i];
         }
@@ -162,7 +222,7 @@ protected:
   std::vector<uint32_t> extent;
   std::vector<default_type> stdev;
   const std::vector<size_t> stride_order;
-  bool zero_boundary;
+  bool zero_boundary = false;
 
   template <class ImageType> class SmoothFunctor1D {
   public:
