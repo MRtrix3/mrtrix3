@@ -544,9 +544,21 @@ namespace MR
 
             term_t next_rk4()
             {
-              term_t termination = CONTINUE;
               const Eigen::Vector3f init_pos (method.pos);
               const Eigen::Vector3f init_dir (method.dir);
+              const term_t termination = rk4_step (init_pos, init_dir);
+              // If the step fails, restore the state from which it was attempted
+              //   (as a failed first-order step of the methods that permit ACT backtracking need it)
+              if (termination != CONTINUE) {
+                method.pos = init_pos;
+                method.dir = init_dir;
+              }
+              return termination;
+            }
+
+            term_t rk4_step (const Eigen::Vector3f& init_pos, const Eigen::Vector3f& init_dir)
+            {
+              term_t termination = CONTINUE;
               if ((termination = method.next()))
                 return termination;
               const Eigen::Vector3f dir_rk1 (method.dir);
