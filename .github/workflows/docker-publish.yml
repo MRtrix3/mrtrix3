@@ -3,7 +3,11 @@ name: Docker publication
 # Builds the Docker image from a release tag, and publishes it to DockerHub (mrtrix3/mrtrix3)
 #   with image tags "<release tag>" and, where appropriate, "latest".
 #
-# Triggered by the push of a release tag of the form X.Y.Z.
+# Release tags are Semantic Versioning versions without build metadata (see .github/scripts/semver.py):
+#   X.Y.Z for a release, X.Y.Z-<prerelease> (e.g. 3.1.0-rc.1) for a pre-release.
+#   Other tags matching the trigger patterns below are rejected by job "prepare".
+#
+# Triggered by the push of a release tag.
 #   The tag must be pushed by a person (or with a token other than GITHUB_TOKEN):
 #   a tag pushed using the GITHUB_TOKEN of another workflow does not trigger workflows.
 # May also be dispatched manually to (re-)publish an existing release tag;
@@ -16,9 +20,16 @@ name: Docker publication
 #   The extensive tests are run by release_checks.yml prior to tagging;
 #   here only a smoke test precedes publication.
 #
-# Image tag "latest" is moved only if the release tag is reachable from master
-#   and is the highest release version,
-#   such that a patch release of an earlier version does not displace it.
+# Image tag "latest" is moved only if the release tag:
+#   - is not a pre-release;
+#   - is reachable from master,
+#     such that a tag on a branch not yet merged to master does not displace it;
+#   - has the highest Semantic Versioning precedence of all release tags (excluding pre-releases),
+#     such that a patch release of an earlier version does not displace it.
+#
+# A DockerHub image tag that already exists is never overwritten,
+#   unless dispatched manually with input "overwrite";
+#   a release tag that is moved or re-pushed therefore does not alter the published image.
 # Only linux/amd64 is built, as the bundled third-party binaries (FSL, ANTs) are x86-64 only.
 #
 # Required repository configuration:
@@ -31,16 +42,26 @@ name: Docker publication
 #     job "prepare" must read it from there.
 #   - Releases may then be tagged from dev / its successor rather than master;
 #     the branch used in determining whether to move "latest" must be updated accordingly.
+#   - CMake project versions are numeric only:
+#     a pre-release identifier would require an additional variable from which MRTRIX_BASE_VERSION is composed,
+#     both for the version reported by commands and for comparison against the git tag (cmake/FindVersion.cmake).
 
 on:
   push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag (X.Y.Z) to publish'
+        description: 'Existing release tag (X.Y.Z or X.Y.Z-<prerelease>) to publish'
         required: true
         type: string
+      overwrite:
+        description: 'Overwrite the DockerHub image tag if it already exists'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,8 +77,8 @@ jobs:
 
   prepare:
     name: Verify release tag
-    # Never publish from a fork
-    if: github.repository == 'MRtrix3/mrtrix3'
+    # Never publish from a fork, nor upon deletion of a tag
+    if: github.repository == 'MRtrix3/mrtrix3' && !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.verify.outputs.tag }}
@@ -75,9 +96,14 @@ jobs:
         id: verify
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
+          OVERWRITE: ${{ inputs.overwrite || false }}
         run: |
-          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::\"$TAG\" is not a release tag of the form X.Y.Z"
+          # semver.py is taken from the commit providing this workflow file,
+          #   as it may be absent from the tag (e.g. when re-publishing an earlier release)
+          git show "$GITHUB_SHA:.github/scripts/semver.py" > "$RUNNER_TEMP/semver.py"
+          semver() { python3 "$RUNNER_TEMP/semver.py" "$@"; }
+          if ! kind="$(semver check "$TAG")"; then
+            echo "::error::\"$TAG\" is not a release tag of the form X.Y.Z or X.Y.Z-<prerelease>"
             exit 1
           fi
           sha="$(git rev-parse "refs/tags/$TAG^{commit}")"
@@ -92,12 +118,26 @@ jobs:
             echo "::error file=core/version.h::MRTRIX_BASE_VERSION (\"$version\") does not match tag \"$TAG\""
             exit 1
           fi
-          highest="$(git tag --list | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          highest="$(git tag --list | semver sort --releases | tail -n 1)"
           latest=false
-          if git merge-base --is-ancestor "$sha" origin/master && [ "$highest" = "$TAG" ]; then
+          if [ "$kind" = release ] && [ "$highest" = "$TAG" ] && git merge-base --is-ancestor "$sha" origin/master; then
             latest=true
           fi
-          echo "Tag $TAG at $sha; highest release tag: $highest; move \"latest\": $latest"
+          echo "Tag $TAG ($kind) at $sha; highest release tag: ${highest:-(none)}; move \"latest\": $latest"
+          # Public DockerHub API; no credentials required
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$DOCKERHUB_REPOSITORY/tags/$TAG")"
+          case "$status" in
+            404) ;;
+            200)
+              if [ "$OVERWRITE" != true ]; then
+                echo "::error::DockerHub image tag \"$DOCKERHUB_REPOSITORY:$TAG\" already exists; dispatch manually with \"overwrite\" to replace it"
+                exit 1
+              fi
+              echo "::warning::Overwriting existing DockerHub image tag \"$DOCKERHUB_REPOSITORY:$TAG\"" ;;
+            *)
+              echo "::error::Unable to determine whether DockerHub image tag \"$DOCKERHUB_REPOSITORY:$TAG\" exists (HTTP status $status)"
+              exit 1 ;;
+          esac
           {
             echo "tag=$TAG"
             echo "sha=$sha"
@@ -146,6 +186,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: final
           platforms: linux/amd64
           load: true
           push: false
@@ -181,6 +222,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: final
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

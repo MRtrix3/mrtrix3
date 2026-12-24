@@ -1,0 +1,52 @@
+# Apptainer definition file for continuous integration only;
+#   not intended for users.
+#
+# Derives from an image built from the "Singularity" recipe in the repository root
+#   (the "runtime image"),
+#   adding only the commands used by the test suite to evaluate outputs
+#   (/opt/mrtrix3/testing/bin/),
+#   such that the test suite can be executed against the runtime image without compiling anything
+#   (see MRTRIX_TESTING_BINDIR in run_tests, and .github/workflows/release_checks.yml).
+# Test data are not included; they are provided at execution, from the source tree.
+#
+# Usage (Apptainer >= 1.2, for build arguments):
+#   apptainer build --build-arg RUNTIME_IMAGE=/absolute/path/to/mrtrix3.sif mrtrix3_testing.sif testing/apptainer_testing.def
+#
+# Stage "build" compiles the testing commands in a copy of the runtime image,
+#   using the MRtrix3 source code and configuration within it at /opt/mrtrix3;
+#   as the runtime image does not retain intermediate build products,
+#   this recompiles the MRtrix3 library,
+#   from the same source code with the same compiler and configuration.
+# The final stage is a second copy of the runtime image,
+#   into which only the compiled testing commands are copied;
+#   these locate the MRtrix3 library of the runtime image via their relative run-time search path.
+# The runtime image is therefore not otherwise modified,
+#   in particular by installation of the build requirements.
+#
+# TODO Once the CMake build system on the "dev" branch is adopted:
+#   - the testing commands are built by "cmake --build" with -DMRTRIX_BUILD_TESTS=ON (testing/tools/);
+#   - test execution is via ctest from a CMake build directory rather than via run_tests,
+#     which will require either retaining a build directory in this image,
+#     or configuring one outside of the image that refers to the executables within it.
+
+Bootstrap: localimage
+From: {{ RUNTIME_IMAGE }}
+Stage: build
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+# Build requirements; must match those in the "Singularity" recipe
+    apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl libeigen3-dev libfftw3-dev libgl1-mesa-dev libpng-dev libqt5opengl5-dev libqt5svg5-dev libtiff5-dev qt5-qmake qtbase5-dev-tools wget zlib1g-dev
+# Job count suitable for GitHub-hosted runners (4 CPUs, 16GB RAM)
+    cd /opt/mrtrix3/testing \
+      && NUMBER_OF_PROCESSORS=4 ../build -persistent -nopaginate
+
+Bootstrap: localimage
+From: {{ RUNTIME_IMAGE }}
+
+%files from build
+    /opt/mrtrix3/testing/bin /opt/mrtrix3/testing/bin
+
+%post
+    test -x /opt/mrtrix3/testing/bin/testing_diff_image \
+      && /opt/mrtrix3/testing/bin/testing_diff_image -version

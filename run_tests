@@ -25,9 +25,13 @@
 # The testing commands (testing_diff_image etc.) are ordinarily compiled by this
 # script, which requires a configured and compiled MRtrix3 source tree. When
 # testing an installation in which those commands have already been compiled
-# against the same build (e.g. a container image: see Dockerfile and
-# Singularity), set the MRTRIX_TESTING_BINDIR environment variable to their
-# location; they will then be used as-is, and nothing will be compiled.
+# against the same build (e.g. a container image derived for continuous
+# integration: see target "testing" in Dockerfile, and
+# testing/apptainer_testing.def), set the MRTRIX_TESTING_BINDIR environment
+# variable to their location; they will then be used as-is, and nothing will be
+# compiled. This also permits execution against an installation on a read-only
+# filesystem, provided that this script is executed from a writable source tree
+# (which receives the log and the test outputs).
 # TODO Once the CMake build system on the "dev" branch is adopted, this script
 #   is replaced by ctest, which runs commands from the build tree in which the
 #   tests were configured; testing of a container image will then instead

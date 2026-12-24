@@ -1334,8 +1334,9 @@ def update_user_docs ():
 #                              SCRIPT VERSION                             #
 ###########################################################################
 
-with open (os.path.join(mrtrix_dir[-1], script_dir, '_version.py'),'w') as vfile:
-  vfile.write('__version__ = "'+ mrtrix_version() +'" #pylint: disable=unused-variable\n')
+# Only written if content differs, as for the other version files below
+update_version (mrtrix_version(), os.path.join (mrtrix_dir[-1], script_dir, '_version.py'),
+                '__version__ = "%%%" #pylint: disable=unused-variable\n')
 
 
 ###########################################################################

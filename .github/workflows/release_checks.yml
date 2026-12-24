@@ -1,7 +1,9 @@
 name: Release checks
 
 # Comprehensive checks of a candidate for a tagged release of the master branch:
-#   - the base version in core/version.h has been updated to the name of the forthcoming tag;
+#   - the base version in core/version.h has been updated to the name of the forthcoming tag,
+#     which may be a release (X.Y.Z) or a pre-release (X.Y.Z-<prerelease>, e.g. 3.1.0-rc.1)
+#     as per Semantic Versioning (see .github/scripts/semver.py);
 #   - the Docker image (Dockerfile) builds,
 #     and the full suite of Python command tests ("./run_tests scripts") passes within it;
 #   - the Apptainer image (Singularity) builds,
@@ -19,14 +21,22 @@ name: Release checks
 #   and that it is triggered by "merge_group",
 #   as otherwise a required check remains "Pending" and blocks merging.
 #
-# Tests are executed against the images using the test definitions and test data
-#   of the checked-out source tree (which is that from which the images were built),
-#   using the testing commands compiled within the image
-#   (see MRTRIX_TESTING_BINDIR in run_tests).
+# The images distributed to users contain neither the commands used by the tests to evaluate outputs
+#   nor the test data.
+# For each container platform, the image as distributed is built and checked,
+#   and a second image is derived from it that adds only the compiled testing commands:
+#   Docker target "testing" (Dockerfile); Apptainer testing/apptainer_testing.def.
+# Tests are executed within that derived image,
+#   using the test definitions and test data of the checked-out source tree
+#   (which is that from which the images were built),
+#   and the testing commands within the image (see MRTRIX_TESTING_BINDIR in run_tests).
 #
 # TODO Once the CMake build system on the "dev" branch is adopted:
 #   - The base version is instead defined in the top-level CMakeLists.txt, "project(mrtrix3 ... VERSION x.y.z)";
 #     job "version" must read it from there.
+#     CMake project versions are numeric only:
+#     a pre-release identifier would require an additional variable from which MRTRIX_BASE_VERSION is composed,
+#     both for the version reported by commands and for comparison against the git tag (cmake/FindVersion.cmake).
 #   - "./run_tests scripts" is replaced by "ctest -L script";
 #     the test data are then obtained by CMake (testing/CMakeLists.txt) rather than as git submodules,
 #     and ctest runs executables from the build tree in which the tests were configured
@@ -73,36 +83,43 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      # Full history and all tags, to determine which tags precede the candidate
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Read base version
         id: version
         run: |
           version="$(sed -n -E 's/^#define MRTRIX_BASE_VERSION "([^"]+)".*$/\1/p' core/version.h)"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=core/version.h::Unable to read a version of the form X.Y.Z from MRTRIX_BASE_VERSION (got \"$version\")"
+          if ! kind="$(python3 .github/scripts/semver.py check "$version")"; then
+            echo "::error file=core/version.h::MRTRIX_BASE_VERSION (\"$version\") is not of the form X.Y.Z or X.Y.Z-<prerelease>"
             exit 1
           fi
-          echo "Base version in core/version.h: $version"
+          echo "Base version in core/version.h: $version ($kind)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # A release candidate must carry the version of the tag that is yet to be created;
       # this is also the version that is reported by commands in the container images,
       # since these are built without version control metadata (see Dockerfile).
+      # The version must exceed, in Semantic Versioning precedence,
+      #   every release or pre-release tag in the history of the candidate
+      #   (the merge of the pull request into master);
+      #   tags elsewhere, e.g. pre-releases of a forthcoming minor version on another branch,
+      #   do not preclude a patch release of master.
       - name: Check that base version is that of a new release
         if: github.event_name == 'pull_request'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          git ls-remote --tags --refs origin | sed 's#^.*refs/tags/##' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V > "$RUNNER_TEMP/tags.txt"
-          latest="$(tail -n 1 "$RUNNER_TEMP/tags.txt")"
-          echo "Most recent release tag: ${latest:-(none)}"
-          if grep -qxF "$VERSION" "$RUNNER_TEMP/tags.txt"; then
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
             echo "::error file=core/version.h::Tag \"$VERSION\" already exists; update MRTRIX_BASE_VERSION to the name of the forthcoming tag"
             exit 1
           fi
-          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
-            echo "::error file=core/version.h::Base version \"$VERSION\" precedes most recent release tag \"$latest\""
+          previous="$(git tag --merged HEAD | python3 .github/scripts/semver.py sort | tail -n 1)"
+          echo "Most recent release / pre-release tag in history: ${previous:-(none)}"
+          if [ -n "$previous" ] && [ "$(printf '%s\n%s\n' "$previous" "$VERSION" | python3 .github/scripts/semver.py sort | tail -n 1)" != "$VERSION" ]; then
+            echo "::error file=core/version.h::Base version \"$VERSION\" does not exceed preceding tag \"$previous\""
             exit 1
           fi
           echo "Base version $VERSION is that of a new release"
@@ -114,6 +131,7 @@ jobs:
     timeout-minutes: 360
     env:
       IMAGE: mrtrix3:release-checks
+      TESTING_IMAGE: mrtrix3:release-checks-testing
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       # The image, which includes FSL and ANTs, is several GB;
@@ -141,6 +159,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: final
           load: true
           push: false
           tags: ${{ env.IMAGE }}
@@ -159,6 +178,23 @@ jobs:
               exit 1
             fi
           done
+          if docker run --rm "$IMAGE" test -e /opt/mrtrix3/testing/bin; then
+            echo "::error::Docker image contains testing commands (/opt/mrtrix3/testing/bin)"
+            exit 1
+          fi
+
+      # Shares all stages of the preceding build, other than compilation of the testing commands
+      - name: Build testing image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: testing
+          load: true
+          push: false
+          tags: ${{ env.TESTING_IMAGE }}
+          build-args: MAKE_JOBS=4
+          cache-from: type=gha,scope=release-checks-docker
+          cache-to: type=gha,mode=max,scope=release-checks-docker
 
       # Executed as root within the container, writing to the bind-mounted checkout
       - name: Script tests
@@ -168,7 +204,7 @@ jobs:
             --workdir /src \
             --env MRTRIX_BINDIR=/opt/mrtrix3/bin \
             --env MRTRIX_TESTING_BINDIR=/opt/mrtrix3/testing/bin \
-            "$IMAGE" \
+            "$TESTING_IMAGE" \
             ./run_tests scripts
 
       - name: Upload test log
@@ -186,6 +222,7 @@ jobs:
     timeout-minutes: 360
     env:
       IMAGE: mrtrix3.sif
+      TESTING_IMAGE: mrtrix3_testing.sif
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Free disk space
@@ -235,6 +272,18 @@ jobs:
               exit 1
             fi
           done
+          if apptainer exec "$IMAGE" test -e /opt/mrtrix3/testing/bin; then
+            echo "::error::Apptainer image contains testing commands (/opt/mrtrix3/testing/bin)"
+            exit 1
+          fi
+
+      # Derives from the image above, recompiling the MRtrix3 library in a discarded build stage;
+      # see testing/apptainer_testing.def
+      - name: Build testing image
+        run: |
+          sudo apptainer build --build-arg "RUNTIME_IMAGE=$PWD/$IMAGE" "$TESTING_IMAGE" testing/apptainer_testing.def
+          sudo chown "$(id -u):$(id -g)" "$TESTING_IMAGE"
+          ls -lh "$TESTING_IMAGE"
 
       # The image is read-only;
       # the current working directory (the checked-out source tree) is bound into the container by default,
@@ -243,7 +292,7 @@ jobs:
         run: |
           apptainer exec \
             --env MRTRIX_BINDIR=/opt/mrtrix3/bin,MRTRIX_TESTING_BINDIR=/opt/mrtrix3/testing/bin \
-            "$IMAGE" \
+            "$TESTING_IMAGE" \
             ./run_tests scripts
 
       - name: Upload test log

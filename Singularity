@@ -72,17 +72,17 @@ Include: apt
 #   the contents of MRTRIX_BASE_VERSION in core/version.h,
 #   which is updated to the name of the forthcoming tag prior to its creation.
 # "./build clean" removes any executables compiled outside of the image.
-# The testing commands are also compiled and retained (testing/bin/),
-#   so that the test suite can be executed against the image
-#   without compiling anything:
-#   see MRTRIX_TESTING_BINDIR in run_tests, and .github/workflows/release_checks.yml.
+# The commands used by the test suite to evaluate outputs are not compiled here;
+#   for continuous integration they are added in a derived image
+#   (see testing/apptainer_testing.def, and .github/workflows/release_checks.yml).
 # TODO Once the CMake build system on the "dev" branch is adopted:
 #   - "./configure" & "./build" are replaced by "cmake -B ..." & "cmake --build ...";
 #   - the base version is instead set in the top-level CMakeLists.txt "project(... VERSION ...)",
 #     and cmake/FindVersion.cmake falls back to it in the absence of ".git";
 #   - any CMake build directories copied from the source tree must additionally be erased;
 #   - the testing commands are built by -DMRTRIX_BUILD_TESTS=ON (testing/tools/),
-#     and test execution is via ctest rather than run_tests.
+#     and test execution is via ctest rather than run_tests
+#     (see the TODO in testing/apptainer_testing.def).
     cd /opt/mrtrix3 \
       && rm -rf .git .github .claude .idea .vscode config configure.log build.* tmp release dev debug assert lib/libmrtrix* *.sif \
         core/version.cpp src/exec_version.cpp src/project_version.h lib/mrtrix3/_version.py \
@@ -91,8 +91,7 @@ Include: apt
       && ./configure \
       && ./build clean \
       && ./build -persistent -nopaginate \
-      && cd testing && ../build -persistent -nopaginate && cd .. \
-      && rm -rf tmp/ testing/tmp/ \
+      && rm -rf tmp/ \
       && cd /
 
 # apt cleanup to recover as much space as possible
